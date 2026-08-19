@@ -28,11 +28,11 @@ if (Test-Path $engineDir) {
     }
 }
 
-# 2. Sync OpenCode IDE
-$ideDir = Join-Path $RootDir "ide"
-if (Test-Path $ideDir) {
-    Write-Host "  -> Syncing ide/ (OpenCode)..." -ForegroundColor Yellow
-    Push-Location $ideDir
+# 2. Sync OpenCode AI Agent Runtime
+$opencodeDir = Join-Path $RootDir "opencode"
+if (Test-Path $opencodeDir) {
+    Write-Host "  -> Syncing opencode/ (OpenCode AI Agent)..." -ForegroundColor Yellow
+    Push-Location $opencodeDir
     try {
         git fetch upstream
         git checkout upstream-tracking 2>$null
@@ -40,12 +40,13 @@ if (Test-Path $ideDir) {
             git checkout -b upstream-tracking upstream/main
         }
         git merge upstream/main
-        Write-Host "  [OK] ide/ sync step complete." -ForegroundColor Green
+        Write-Host "  [OK] opencode/ sync step complete." -ForegroundColor Green
     } catch {
-        Write-Host "  [INFO] Upstream remote or branch not yet initialized for ide/." -ForegroundColor DarkGray
+        Write-Host "  [INFO] Upstream remote or branch not yet initialized for opencode/." -ForegroundColor DarkGray
     } finally {
         Pop-Location
     }
 }
+
 
 Write-Host "==> Upstream synchronization complete." -ForegroundColor Cyan

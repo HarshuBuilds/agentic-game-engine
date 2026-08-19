@@ -17,15 +17,16 @@ if [ -d "${ROOT_DIR}/engine/.git" ] || [ -f "${ROOT_DIR}/engine/.git" ]; then
     echo "  [OK] engine/ sync step complete."
 fi
 
-# 2. Sync OpenCode / VSCode IDE
-if [ -d "${ROOT_DIR}/ide/.git" ] || [ -f "${ROOT_DIR}/ide/.git" ]; then
-    echo "  -> Syncing ide/ (OpenCode)..."
-    cd "${ROOT_DIR}/ide"
-    git fetch upstream || echo "  [INFO] Upstream remote not configured for ide/."
+# 2. Sync OpenCode AI Agent Runtime
+if [ -d "${ROOT_DIR}/opencode/.git" ] || [ -f "${ROOT_DIR}/opencode/.git" ]; then
+    echo "  -> Syncing opencode/ (OpenCode AI Agent)..."
+    cd "${ROOT_DIR}/opencode"
+    git fetch upstream || echo "  [INFO] Upstream remote not configured for opencode/."
     git checkout upstream-tracking || git checkout -b upstream-tracking upstream/main || true
     git merge upstream/main || true
-    echo "  [OK] ide/ sync step complete."
+    echo "  [OK] opencode/ sync step complete."
 fi
+
 
 cd "${ROOT_DIR}"
 echo "==> Upstream synchronization complete."
