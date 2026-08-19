@@ -1,63 +1,72 @@
 /**
- * Agentic Game Engine - Desktop-first Core Platform & Orchestrator
- *
- * Coordinates IDE enhancements, Godot engine processes, local tool execution,
- * sandbox terminals, and specialized AI/vision subprocesses.
+ * Agentic Game Engine - Core Platform Entry Point
+ * Desktop Runtime Orchestrator
  */
 
-export interface PlatformConfig {
-  enginePath?: string;
-  aiRuntimeHost: string;
-  aiRuntimePort: number;
-  engineIpcPort: number;
-  workspaceDir: string;
-}
+import { ProcessManager } from "./process_manager.js";
+import { EngineBridgeClient, VisionServiceClient } from "./bridge_client.js";
+import { PlatformConfig } from "./types.js";
 
-export class CorePlatformOrchestrator {
+export class AgenticPlatformOrchestrator {
   private config: PlatformConfig;
-  private isRunning: boolean = false;
+  private processManager: ProcessManager;
+  private engineBridge: EngineBridgeClient;
+  private visionClient: VisionServiceClient;
 
   constructor(config?: Partial<PlatformConfig>) {
     this.config = {
-      aiRuntimeHost: config?.aiRuntimeHost ?? "127.0.0.1",
-      aiRuntimePort: config?.aiRuntimePort ?? 50051,
-      engineIpcPort: config?.engineIpcPort ?? 50052,
-      workspaceDir: config?.workspaceDir ?? process.cwd(),
-      ...config,
+      workspaceRoot: config?.workspaceRoot || process.cwd(),
+      aiServiceHost: config?.aiServiceHost || "localhost",
+      aiServicePort: config?.aiServicePort || 50052,
+      engineIpcPort: config?.engineIpcPort || 50051,
+      godotExecutablePath: config?.godotExecutablePath,
+      openCodeExecutablePath: config?.openCodeExecutablePath,
     };
+
+    this.processManager = new ProcessManager();
+    this.engineBridge = new EngineBridgeClient(`localhost:${this.config.engineIpcPort}`);
+    this.visionClient = new VisionServiceClient(`localhost:${this.config.aiServicePort}`);
+  }
+
+  public getConfig(): PlatformConfig {
+    return this.config;
+  }
+
+  public getProcessManager(): ProcessManager {
+    return this.processManager;
+  }
+
+  public getEngineBridge(): EngineBridgeClient {
+    return this.engineBridge;
+  }
+
+  public getVisionClient(): VisionServiceClient {
+    return this.visionClient;
   }
 
   public async initialize(): Promise<void> {
-    console.log("==================================================");
-    console.log("🚀 Agentic Game Engine - Desktop Platform Starting");
-    console.log("==================================================");
-    console.log(`[Platform] Workspace: ${this.config.workspaceDir}`);
-    console.log(`[Platform] Target AI Runtime: ${this.config.aiRuntimeHost}:${this.config.aiRuntimePort}`);
-    console.log(`[Platform] Target Engine IPC: 127.0.0.1:${this.config.engineIpcPort}`);
-
-    this.isRunning = true;
-    console.log("[Platform] Core orchestrator subsystems initialized.");
+    console.log("==> Initializing Agentic Game Engine Core Platform...");
+    console.log(`  - Workspace: ${this.config.workspaceRoot}`);
+    console.log(`  - Engine IPC Target: ${this.engineBridge.getTargetUrl()}`);
+    console.log(`  - AI Vision Service: ${this.visionClient.getTargetUrl()}`);
   }
 
   public async shutdown(): Promise<void> {
-    console.log("[Platform] Shutting down orchestrator subsystems...");
-    this.isRunning = false;
-    console.log("[Platform] Shutdown complete.");
-  }
-
-  public getStatus(): { isRunning: boolean; config: PlatformConfig } {
-    return {
-      isRunning: this.isRunning,
-      config: { ...this.config },
-    };
+    console.log("==> Shutting down Core Platform...");
+    await this.processManager.stopAll();
+    console.log("  [OK] All processes stopped.");
   }
 }
 
-// Entrypoint execution
-if (typeof require !== "undefined" && require.main === module) {
-  const orchestrator = new CorePlatformOrchestrator();
+// Standalone execution entrypoint
+if (process.env.NODE_ENV !== "test" && typeof process.argv[1] === "string" && process.argv[1].endsWith("index.js")) {
+  const orchestrator = new AgenticPlatformOrchestrator();
   orchestrator.initialize().catch((err) => {
-    console.error("[Platform] Fatal error during initialization:", err);
+    console.error("Fatal error during platform initialization:", err);
     process.exit(1);
   });
 }
+
+export * from "./types.js";
+export * from "./process_manager.js";
+export * from "./bridge_client.js";

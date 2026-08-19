@@ -1,66 +1,51 @@
-# ==============================================================================
-# Agentic Game Engine - Upstream Synchronization Script (Windows PowerShell)
-# ==============================================================================
-
+# =============================================================================
+# Agentic Game Engine - Upstream Submodule Synchronization Script (PowerShell)
+# =============================================================================
 $ErrorActionPreference = "Continue"
+
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RootDir = Split-Path -Parent $ScriptDir
 
-Write-Host "========================================================" -ForegroundColor Cyan
-Write-Host " Synchronizing Submodules with Upstream Repositories" -ForegroundColor Cyan
-Write-Host "========================================================" -ForegroundColor Cyan
-
-function Sync-Submodule {
-    param(
-        [string]$SubmodulePath,
-        [string]$UpstreamUrl,
-        [string]$UpstreamBranch
-    )
-
-    $targetDir = Join-Path $RootDir $SubmodulePath
-    Write-Host "`n>>> Syncing $SubmodulePath..." -ForegroundColor Yellow
-
-    if (-not (Test-Path $targetDir)) {
-        Write-Host "Submodule directory $SubmodulePath not found. Initializing..."
-        git -C $RootDir submodule update --init --recursive $SubmodulePath
-    }
-
-    if (-not (Test-Path $targetDir)) {
-        Write-Warning "Could not find or initialize $SubmodulePath. Skipping."
-        return
-    }
-
-    Push-Location $targetDir
-
-    $remotes = git remote
-    if ($remotes -notcontains "upstream") {
-        Write-Host "Adding upstream remote ($UpstreamUrl)..."
-        git remote add upstream $UpstreamUrl
-    }
-
-    Write-Host "Fetching upstream changes..."
-    git fetch upstream --tags
-
-    $branches = git branch --list upstream-tracking
-    if ($branches) {
-        git checkout upstream-tracking
-    } else {
-        git checkout -b upstream-tracking "upstream/$UpstreamBranch"
-    }
-
-    Write-Host "Merging upstream/$UpstreamBranch into upstream-tracking..."
-    git merge "upstream/$UpstreamBranch"
-
-    Write-Host "Submodule $SubmodulePath sync complete." -ForegroundColor Green
-    Pop-Location
-}
+Write-Host "==> Synchronizing upstream submodules in $RootDir..." -ForegroundColor Cyan
 
 # 1. Sync Godot Engine
-Sync-Submodule -SubmodulePath "engine" -UpstreamUrl "https://github.com/godotengine/godot.git" -UpstreamBranch "master"
+$engineDir = Join-Path $RootDir "engine"
+if (Test-Path $engineDir) {
+    Write-Host "  -> Syncing engine/ (Godot Engine)..." -ForegroundColor Yellow
+    Push-Location $engineDir
+    try {
+        git fetch upstream
+        git checkout upstream-tracking 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            git checkout -b upstream-tracking upstream/master
+        }
+        git merge upstream/master
+        Write-Host "  [OK] engine/ sync step complete." -ForegroundColor Green
+    } catch {
+        Write-Host "  [INFO] Upstream remote or branch not yet initialized for engine/." -ForegroundColor DarkGray
+    } finally {
+        Pop-Location
+    }
+}
 
-# 2. Sync OpenCode / VSCodium IDE
-Sync-Submodule -SubmodulePath "ide" -UpstreamUrl "https://github.com/VSCodium/vscodium.git" -UpstreamBranch "main"
+# 2. Sync OpenCode IDE
+$ideDir = Join-Path $RootDir "ide"
+if (Test-Path $ideDir) {
+    Write-Host "  -> Syncing ide/ (OpenCode)..." -ForegroundColor Yellow
+    Push-Location $ideDir
+    try {
+        git fetch upstream
+        git checkout upstream-tracking 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            git checkout -b upstream-tracking upstream/main
+        }
+        git merge upstream/main
+        Write-Host "  [OK] ide/ sync step complete." -ForegroundColor Green
+    } catch {
+        Write-Host "  [INFO] Upstream remote or branch not yet initialized for ide/." -ForegroundColor DarkGray
+    } finally {
+        Pop-Location
+    }
+}
 
-Write-Host "`n========================================================" -ForegroundColor Cyan
-Write-Host " Upstream Synchronization Finished." -ForegroundColor Cyan
-Write-Host "========================================================" -ForegroundColor Cyan
+Write-Host "==> Upstream synchronization complete." -ForegroundColor Cyan

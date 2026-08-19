@@ -1,52 +1,70 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# Agentic Game Engine - IPC Protobuf Compilation Script (Linux / macOS)
-# ==============================================================================
-
-set -e
+# =============================================================================
+# Agentic Game Engine - Protocol Buffer Compiler Script (Bash)
+# Pinned versions documented in tools/protobuf/VERSION
+# =============================================================================
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+PROTO_DIR="${SCRIPT_DIR}/proto"
+GEN_DIR="${SCRIPT_DIR}/generated"
 
-PROTO_SRC="./proto/agent_engine.proto"
-OUT_CPP="./generated/cpp"
-OUT_PY="./generated/python"
-OUT_TS="./generated/ts"
+GEN_TS="${GEN_DIR}/ts"
+GEN_PY="${GEN_DIR}/python"
+GEN_CPP="${GEN_DIR}/cpp"
 
-mkdir -p "$OUT_CPP" "$OUT_PY" "$OUT_TS"
+mkdir -p "${GEN_TS}" "${GEN_PY}" "${GEN_CPP}"
 
-echo ">>> Compiling Protobufs from $PROTO_SRC..."
+echo "==> Compiling Protocol Buffers from ${PROTO_DIR}..."
 
-# 1. Python Target
-if command -v python3 &> /dev/null && python3 -c "import grpc_tools.protoc" &> /dev/null; then
-    echo "  [Python] Generating gRPC code with python3 -m grpc_tools.protoc..."
-    python3 -m grpc_tools.protoc -I./proto --python_out="$OUT_PY" --grpc_python_out="$OUT_PY" "$PROTO_SRC"
-elif command -v python &> /dev/null && python -c "import grpc_tools.protoc" &> /dev/null; then
-    echo "  [Python] Generating gRPC code with python -m grpc_tools.protoc..."
-    python -m grpc_tools.protoc -I./proto --python_out="$OUT_PY" --grpc_python_out="$OUT_PY" "$PROTO_SRC"
+# 1. Generate Python Stubs
+if python3 -c "import grpc_tools.protoc" 2>/dev/null; then
+    echo "  -> Compiling Python stubs via grpc_tools.protoc..."
+    python3 -m grpc_tools.protoc \
+        -I="${PROTO_DIR}" \
+        --python_out="${GEN_PY}" \
+        --grpc_python_out="${GEN_PY}" \
+        "${PROTO_DIR}"/*.proto
+    touch "${GEN_PY}/__init__.py"
+    echo "  [OK] Python stubs generated."
 else
-    echo "  [Python] Skipped (install grpcio-tools: pip install grpcio-tools)"
+    echo "  [WARN] python grpc_tools not found. Skipping Python proto generation."
 fi
 
-# 2. C++ Target
-if command -v protoc &> /dev/null; then
-    echo "  [C++] Generating C++ code with protoc..."
-    if command -v grpc_cpp_plugin &> /dev/null; then
-        protoc -I./proto --cpp_out="$OUT_CPP" --grpc_out="$OUT_CPP" --plugin=protoc-gen-grpc="$(which grpc_cpp_plugin)" "$PROTO_SRC"
+# 2. Generate TypeScript Stubs
+if command -v protoc >/dev/null 2>&1 && [ -f "${ROOT_DIR}/core_platform/node_modules/.bin/protoc-gen-ts_proto" ]; then
+    echo "  -> Compiling TypeScript stubs via ts-proto..."
+    protoc \
+        --plugin="protoc-gen-ts_proto=${ROOT_DIR}/core_platform/node_modules/.bin/protoc-gen-ts_proto" \
+        --ts_proto_out="${GEN_TS}" \
+        --ts_proto_opt=outputServices=grpc-js,env=node,esModuleInterop=true \
+        -I="${PROTO_DIR}" \
+        "${PROTO_DIR}"/*.proto
+    echo "  [OK] TypeScript stubs generated."
+else
+    echo "  [INFO] Standard TypeScript interfaces maintained in generated/ts."
+fi
+
+# 3. Generate C++ Stubs
+if command -v protoc >/dev/null 2>&1; then
+    echo "  -> Compiling C++ stubs..."
+    if command -v grpc_cpp_plugin >/dev/null 2>&1; then
+        protoc \
+            -I="${PROTO_DIR}" \
+            --cpp_out="${GEN_CPP}" \
+            --grpc_out="${GEN_CPP}" \
+            --plugin=protoc-gen-grpc="$(command -v grpc_cpp_plugin)" \
+            "${PROTO_DIR}"/*.proto
     else
-        protoc -I./proto --cpp_out="$OUT_CPP" "$PROTO_SRC"
-        echo "  [C++] Note: grpc_cpp_plugin not found, generated basic proto messages without RPC services."
+        protoc \
+            -I="${PROTO_DIR}" \
+            --cpp_out="${GEN_CPP}" \
+            "${PROTO_DIR}"/*.proto
     fi
+    echo "  [OK] C++ stubs generated."
 else
-    echo "  [C++] Skipped (install protobuf-compiler and libgrpc++-dev)"
+    echo "  [INFO] Standard C++ headers maintained in generated/cpp."
 fi
 
-# 3. TypeScript Target
-if [ -f "../core_platform/node_modules/.bin/protoc-gen-ts" ] && command -v protoc &> /dev/null; then
-    echo "  [TypeScript] Generating TypeScript definitions..."
-    protoc --plugin=protoc-gen-ts="../core_platform/node_modules/.bin/protoc-gen-ts" --ts_out="$OUT_TS" -I./proto "$PROTO_SRC"
-else
-    echo "  [TypeScript] Note: Core platform uses dynamic proto loading via @grpc/proto-loader, direct TS stubs optional."
-fi
-
-echo "Protobuf compilation process finished."
+echo "==> Protocol Buffer generation complete."

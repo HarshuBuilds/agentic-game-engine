@@ -1,47 +1,29 @@
-name: Scheduled Upstream Sync
+name: Upstream Tracking & Synchronization
 
 on:
   schedule:
-    # Run every Sunday at midnight UTC
-    - cron: "0 0 * * 0"
-  workflow_dispatch: # Allows manual trigger from GitHub Actions tab
+    # Run every Monday at 02:00 UTC
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
 
 jobs:
   sync-upstream:
-    name: Sync Upstream Repositories
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-
+    name: Fetch and Sync Upstream Changes
+    runs-on: ubuntu-22.04
     steps:
-      - name: Checkout Code with Submodules
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          submodules: true
+          submodules: recursive
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Configure Git User
+      - name: Configure Git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Run Upstream Sync Script
+      - name: Run Sync Upstream Script
         run: |
-          chmod +x ./scripts/sync_upstream.sh
+          chmod +x scripts/sync_upstream.sh
           ./scripts/sync_upstream.sh
-
-      - name: Create Pull Request for Integration
-        uses: peter-evans/create-pull-request@v6
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "chore(submodules): sync upstream changes into tracking branches"
-          title: "Automated Upstream Sync (${{ github.event_name }})"
-          body: |
-            ### Upstream Submodule Synchronization
-            This automated PR merges latest changes from Godot and OpenCode upstream repositories into the tracking branches.
-            - Engine: Godot master -> engine/upstream-tracking
-            - IDE: OpenCode/VSCodium main -> ide/upstream-tracking
-          branch: "automated/upstream-sync"
-          base: "agentic-dev"

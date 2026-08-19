@@ -4,5 +4,5 @@
 	branch = agentic-dev
 [submodule "ide"]
 	path = ide
-	url = https://github.com/VSCodium/vscodium.git
+	url = https://github.com/microsoft/vscode.git
 	branch = agentic-dev

@@ -107,27 +107,25 @@ service AgentOrchestrator {
 
 ### Epic: Foundation Setup
 - [x] **Task 0.1: Meta-Repo Creation**
-  - Initialize empty Git repository `agentic-game-engine`.
+  - Initialize root repository `agentic-game-engine`.
   - Setup `.gitignore`, `README.md`, and license files.
 - [x] **Task 0.2: Fork and Submodule Godot**
-  - Fork Godot Engine.
-  - Clone as submodule into `engine/`.
-  - Create `agentic-dev` branch.
+  - Fork Godot Engine and add submodule configuration to `.gitmodules`.
+  - Configure `agentic-dev` branch tracking.
 - [x] **Task 0.3: Fork and Submodule OpenCode**
-  - Fork OpenCode.
-  - Clone as submodule into `ide/`.
-  - Create `agentic-dev` branch.
-- [x] **Task 0.4: Agent Runtime Scaffold**
-  - Initialize `agent_runtime/` with Poetry.
-  - Setup linting (ruff, mypy) and testing (pytest).
-- [x] **Task 0.5: IPC Bridge Scaffold**
-  - Create `bridge/` directory.
-  - Define `agent_engine.proto`.
-  - Write compilation scripts for C++, Python, and TypeScript Protobuf generation.
+  - Fork OpenCode and add submodule configuration to `.gitmodules`.
+  - Configure `agentic-dev` branch tracking.
+- [x] **Task 0.4: Core Platform & AI Services Scaffold**
+  - Initialize `core_platform/` in TypeScript (Node/ESM, strict typecheck, Vitest).
+  - Initialize `ai_services/` in Python with linting (Ruff, MyPy) and testing (PyTest).
+- [x] **Task 0.5: IPC Bridge Scaffold & ADR 0001**
+  - Create `bridge/` directory with `agent_engine.proto` and `vision_service.proto`.
+  - Provide cross-platform compilation scripts (`compile_protos.sh`, `compile_protos.ps1`).
+  - Pre-generate and commit stubs in `bridge/generated/` per ADR 0001.
 - [x] **Task 0.6: CI/CD Initialization**
-  - Setup GitHub Actions (or equivalent) for meta-repo to validate submodules.
-  - Setup basic build checks for `engine/` and `agent_runtime/`.
+  - Setup GitHub Actions `.github/workflows/ci-main.yml` with submodule validation, proto drift detection, and TypeScript/Python tests.
 - [x] **Task 0.7: Upstream Sync Automation**
-  - Create shell scripts/GitHub Actions to automate the fetching of upstream changes into `upstream-tracking` branches.
+  - Create `scripts/sync_upstream.sh` / `.ps1` and `.github/workflows/sync-upstream.yml` to automate upstream tracking.
 - [x] **Task 0.8: Developer Environment Definition**
-  - Create `.devcontainer/devcontainer.json` installing SCons, CMake, Python 3.11+, Node.js, and Protobuf compiler.
+  - Create `.devcontainer/Dockerfile` and `devcontainer.json` installing SCons, CMake, Python 3.11+, Node.js 20, and Protobuf compiler.
+

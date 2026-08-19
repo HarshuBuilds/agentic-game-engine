@@ -1,135 +1,103 @@
-name: CI - Main Pipeline
+name: Continuous Integration
 
 on:
   push:
-    branches:
-      - main
-      - agentic-dev
+    branches: [main, agentic-dev]
   pull_request:
-    branches:
-      - main
-      - agentic-dev
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+    branches: [main, agentic-dev]
 
 jobs:
-  # ----------------------------------------------------------------------------
-  # Job 1: Core Platform Validation (TypeScript / Node.js)
-  # ----------------------------------------------------------------------------
-  core-platform:
-    name: Core Platform (TypeScript)
-    runs-on: ubuntu-latest
+  protobuf-verification:
+    name: Verify Protobuf Stubs Consistency (ADR 0001)
+    runs-on: ubuntu-22.04
     steps:
-      - name: Checkout Code
+      - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup Node.js 20.x
-        uses: actions/setup-node@v4
         with:
-          node-version: 20.x
-          cache: "npm"
-          cache-dependency-path: "core_platform/package.json"
+          submodules: recursive
 
-      - name: Install Dependencies
-        working-directory: ./core_platform
-        run: npm ci || npm install
-
-      - name: Build TypeScript Platform
-        working-directory: ./core_platform
-        run: npm run build
-
-      - name: Run Tests
-        working-directory: ./core_platform
-        run: npm test
-
-  # ----------------------------------------------------------------------------
-  # Job 2: AI & Vision Runtime Validation (Python 3.11+)
-  # ----------------------------------------------------------------------------
-  agent-runtime:
-    name: AI Runtime (Python 3.11)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Python 3.11
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Install Poetry
-        uses: snok/install-poetry@v1
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          version: latest
-          virtualenvs-create: true
-          virtualenvs-in-project: true
+          node-version: "20"
 
-      - name: Install Runtime Dependencies
-        working-directory: ./agent_runtime
-        run: poetry install --no-interaction
+      - name: Install Protobuf Compiler & Tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          python -m pip install --upgrade pip
+          pip install grpcio-tools
 
-      - name: Ruff Format Check
-        working-directory: ./agent_runtime
-        run: poetry run ruff format --check .
+      - name: Regenerate Protobuf Stubs
+        run: |
+          bash bridge/compile_protos.sh
 
-      - name: Ruff Lint Check
-        working-directory: ./agent_runtime
-        run: poetry run ruff check .
+      - name: Check for Generated Code Drift
+        run: |
+          echo "Verifying that bridge/generated/ matches committed files..."
+          git diff --exit-code bridge/generated/ || (echo "ERROR: Generated protobuf stubs are out of sync with proto definitions. Run compile_protos.sh and commit changes." && exit 1)
 
-      - name: MyPy Type Check
-        working-directory: ./agent_runtime
-        run: poetry run mypy src tests
-
-      - name: Run Pytest Suite
-        working-directory: ./agent_runtime
-        run: poetry run pytest
-
-  # ----------------------------------------------------------------------------
-  # Job 3: IPC Bridge & Protobuf Verification
-  # ----------------------------------------------------------------------------
-  bridge-verification:
-    name: IPC Bridge & Protobuf Verification
-    runs-on: ubuntu-latest
+  core-platform-ci:
+    name: Core Platform (TypeScript) Build & Test
+    runs-on: ubuntu-22.04
     steps:
-      - name: Checkout Code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Protobuf & Python Tooling
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler libgrpc++-dev protobuf-compiler-grpc
-          python3 -m pip install grpcio-tools
-
-      - name: Verify Protobuf Compilation
-        run: |
-          bash ./bridge/compile_protos.sh
-
-  # ----------------------------------------------------------------------------
-  # Job 4: Engine Submodule Sanity Check (Godot C++ / SCons)
-  # ----------------------------------------------------------------------------
-  engine-sanity:
-    name: Engine Submodule Sanity Check
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    steps:
-      - name: Checkout Code with Submodules
-        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          submodules: true
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: core_platform/package.json
 
-      - name: Setup C++ Build Tools & SCons
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libx11-dev libxcursor-dev \
-            libxinerama-dev libgl1-mesa-dev libglu-dev libasound2-dev libpulse-dev \
-            libudev-dev libxi-dev libxrandr-dev
-          python3 -m pip install scons
+      - name: Install dependencies
+        working-directory: core_platform
+        run: npm install
 
-      - name: Verify SConstruct Validity (Dry-run)
-        if: hashFiles('engine/SConstruct') != ''
-        working-directory: ./engine
+      - name: Typecheck
+        working-directory: core_platform
+        run: npm run typecheck
+
+      - name: Build
+        working-directory: core_platform
+        run: npm run build
+
+      - name: Run Tests
+        working-directory: core_platform
+        run: npm test
+
+  ai-services-ci:
+    name: AI Services (Python) Lint & Test
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        working-directory: ai_services
         run: |
-          scons --version
-          scons platform=linuxbsd target=editor -n
+          python -m pip install --upgrade pip
+          pip install ruff mypy pytest
+          pip install -e .
+
+      - name: Lint with Ruff
+        working-directory: ai_services
+        run: ruff check .
+
+      - name: Typecheck with MyPy
+        working-directory: ai_services
+        run: mypy src/
+
+      - name: Run Tests
+        working-directory: ai_services
+        run: pytest

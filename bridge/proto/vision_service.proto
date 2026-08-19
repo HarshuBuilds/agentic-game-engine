@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package agentic_vision;
+
+option csharp_namespace = "AgenticEngine.Vision";
+option go_package = "agentic_vision/v1";
+
+// ============================================================================
+// Specialized Vision & AI Service Definitions
+// ============================================================================
+
+message BoundingBox {
+  float x_min = 1;
+  float y_min = 2;
+  float x_max = 3;
+  float y_max = 4;
+  float confidence = 5;
+  string label = 6;
+}
+
+message FrameAnalysisRequest {
+  bytes image_data = 1;
+  string image_format = 2;       // "PNG", "JPEG", "RAW"
+  uint32 width = 3;
+  uint32 height = 4;
+  string prompt = 5;             // Optional multimodal guidance query
+  repeated string target_classes = 6;
+}
+
+message DetectedObject {
+  string class_name = 1;
+  float confidence = 2;
+  BoundingBox box = 3;
+  map<string, string> attributes = 4;
+}
+
+message FrameAnalysisResponse {
+  repeated DetectedObject detected_objects = 1;
+  string scene_summary = 2;
+  repeated string anomaly_warnings = 3;
+  float analysis_duration_ms = 4;
+}
+
+message VisualDiffRequest {
+  bytes baseline_image = 1;
+  bytes candidate_image = 2;
+  float tolerance_threshold = 3; // 0.0 to 1.0
+}
+
+message VisualDiffResponse {
+  bool is_match = 1;
+  float similarity_score = 2;    // 0.0 to 1.0 (1.0 = identical)
+  bytes diff_heatmap_image = 3;
+  repeated string visual_discrepancies = 4;
+}
+
+message HealthCheckRequest {}
+
+message HealthCheckResponse {
+  bool is_healthy = 1;
+  string version = 2;
+  string device = 3;             // "cuda", "cpu", "mps"
+}
+
+service VisionProcessingService {
+  // Analyze rendered frame for object detection, layout, and visual anomalies
+  rpc AnalyzeFrame (FrameAnalysisRequest) returns (FrameAnalysisResponse);
+
+  // Compare two rendered frames for visual regression testing
+  rpc ComputeVisualDiff (VisualDiffRequest) returns (VisualDiffResponse);
+
+  // Service health check
+  rpc CheckHealth (HealthCheckRequest) returns (HealthCheckResponse);
+}

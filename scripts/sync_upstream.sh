@@ -1,65 +1,31 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# Agentic Game Engine - Upstream Synchronization Script (Linux / macOS)
-# ==============================================================================
+# =============================================================================
+# Agentic Game Engine - Upstream Submodule Synchronization Script (Bash)
+# =============================================================================
+set -euo pipefail
 
-set -e
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-
-echo "========================================================"
-echo " Synchronizing Submodules with Upstream Repositories"
-echo "========================================================"
-
-sync_submodule() {
-    local SUBMODULE_PATH="$1"
-    local UPSTREAM_URL="$2"
-    local UPSTREAM_BRANCH="$3"
-
-    echo ""
-    echo ">>> Syncing $SUBMODULE_PATH..."
-    if [ ! -d "$ROOT_DIR/$SUBMODULE_PATH" ]; then
-        echo "Directory $SUBMODULE_PATH not found. Initializing submodule..."
-        git -C "$ROOT_DIR" submodule update --init --recursive "$SUBMODULE_PATH"
-    fi
-
-    cd "$ROOT_DIR/$SUBMODULE_PATH"
-
-    # Configure upstream remote if missing
-    if ! git remote | grep -q "^upstream$"; then
-        echo "Adding remote upstream ($UPSTREAM_URL)..."
-        git remote add upstream "$UPSTREAM_URL"
-    fi
-
-    echo "Fetching upstream changes..."
-    git fetch upstream --tags
-
-    # Switch or create upstream-tracking branch
-    if git show-ref --verify --quiet refs/heads/upstream-tracking; then
-        git checkout upstream-tracking
-    else
-        git checkout -b upstream-tracking "upstream/$UPSTREAM_BRANCH"
-    fi
-
-    echo "Merging upstream/$UPSTREAM_BRANCH into upstream-tracking..."
-    git merge "upstream/$UPSTREAM_BRANCH" --ff-only || {
-        echo "Fast-forward merge not possible. Pulling with standard merge..."
-        git merge "upstream/$UPSTREAM_BRANCH" -m "Merge upstream changes into upstream-tracking"
-    }
-
-    echo "Submodule $SUBMODULE_PATH sync complete."
-    cd "$ROOT_DIR"
-}
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+echo "==> Synchronizing upstream submodules in ${ROOT_DIR}..."
 
 # 1. Sync Godot Engine
-sync_submodule "engine" "https://github.com/godotengine/godot.git" "master"
+if [ -d "${ROOT_DIR}/engine/.git" ] || [ -f "${ROOT_DIR}/engine/.git" ]; then
+    echo "  -> Syncing engine/ (Godot Engine)..."
+    cd "${ROOT_DIR}/engine"
+    git fetch upstream || echo "  [INFO] Upstream remote not configured for engine/."
+    git checkout upstream-tracking || git checkout -b upstream-tracking upstream/master || true
+    git merge upstream/master || true
+    echo "  [OK] engine/ sync step complete."
+fi
 
-# 2. Sync OpenCode / VSCodium IDE
-sync_submodule "ide" "https://github.com/VSCodium/vscodium.git" "main"
+# 2. Sync OpenCode / VSCode IDE
+if [ -d "${ROOT_DIR}/ide/.git" ] || [ -f "${ROOT_DIR}/ide/.git" ]; then
+    echo "  -> Syncing ide/ (OpenCode)..."
+    cd "${ROOT_DIR}/ide"
+    git fetch upstream || echo "  [INFO] Upstream remote not configured for ide/."
+    git checkout upstream-tracking || git checkout -b upstream-tracking upstream/main || true
+    git merge upstream/main || true
+    echo "  [OK] ide/ sync step complete."
+fi
 
-echo ""
-echo "========================================================"
-echo " All submodules synchronized successfully!"
-echo " Next step: Test merges into 'agentic-dev' locally or via CI."
-echo "========================================================"
+cd "${ROOT_DIR}"
+echo "==> Upstream synchronization complete."

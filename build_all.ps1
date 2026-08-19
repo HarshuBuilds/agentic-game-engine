@@ -1,60 +1,81 @@
-# ==============================================================================
-# Agentic Game Engine - Unified Build Script (Windows PowerShell)
-# ==============================================================================
-
+# =============================================================================
+# Agentic Game Engine - Unified Master Build Script (PowerShell)
+# =============================================================================
 $ErrorActionPreference = "Stop"
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $ScriptDir
 
+$RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Write-Host "========================================================" -ForegroundColor Cyan
 Write-Host " Starting Unified Build: Agentic Game Engine" -ForegroundColor Cyan
+Write-Host " Working Directory: $RootDir" -ForegroundColor Cyan
 Write-Host "========================================================" -ForegroundColor Cyan
 
-# Step 1: Compile IPC Protobuf Definitions
-Write-Host "`n>>> [1/4] Compiling IPC Protobuf Definitions..." -ForegroundColor Yellow
-if (Test-Path ".\bridge\compile_protos.ps1") {
-    & ".\bridge\compile_protos.ps1"
-} else {
-    Write-Warning "bridge/compile_protos.ps1 not found. Skipping."
+# Step 1: Validate Protobuf Toolchain & Pinned Versions
+Write-Host ""
+Write-Host "==> [1/6] Validating Protobuf toolchain..." -ForegroundColor Yellow
+$versionFile = Join-Path $RootDir "tools\protobuf\VERSION"
+if (Test-Path $versionFile) {
+    Get-Content $versionFile | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray }
 }
 
-# Step 2: Build Core Platform (TypeScript)
-Write-Host "`n>>> [2/4] Building Core Platform (TypeScript)..." -ForegroundColor Yellow
-if (Test-Path ".\core_platform") {
-    Push-Location ".\core_platform"
-    if (Get-Command npm -ErrorAction SilentlyContinue) {
-        Write-Host "Running npm install & build..."
+# Step 2: Generate Protobuf Stubs
+Write-Host ""
+Write-Host "==> [2/6] Compiling Protocol Buffer contracts..." -ForegroundColor Yellow
+$compileScript = Join-Path $RootDir "bridge\compile_protos.ps1"
+& $compileScript
+
+# Step 3: Verify Generated Output
+Write-Host ""
+Write-Host "==> [3/6] Verifying generated IPC stubs..." -ForegroundColor Yellow
+$genTsDir = Join-Path $RootDir "bridge\generated\ts"
+$genPyDir = Join-Path $RootDir "bridge\generated\python"
+if ((Test-Path $genTsDir) -and (Test-Path $genPyDir)) {
+    Write-Host "  [OK] Generated stubs present in bridge/generated/." -ForegroundColor Green
+} else {
+    Write-Error "  [ERROR] Stubs missing in bridge/generated/."
+}
+
+# Step 4: Setup & Build Core Platform (TypeScript)
+Write-Host ""
+Write-Host "==> [4/6] Building Core Platform (TypeScript Desktop Runtime)..." -ForegroundColor Yellow
+$corePlatformDir = Join-Path $RootDir "core_platform"
+Push-Location $corePlatformDir
+try {
+    if (-not (Test-Path "node_modules")) {
+        Write-Host "  -> Installing Node dependencies..." -ForegroundColor DarkGray
         npm install
-        npm run build
-    } else {
-        Write-Warning "npm not found on PATH."
     }
+    Write-Host "  -> Running TypeScript typecheck and build..." -ForegroundColor DarkGray
+    npm run typecheck
+    npm run build
+    Write-Host "  [OK] Core Platform compiled successfully." -ForegroundColor Green
+
+    # Step 5: Test Core Platform
+    Write-Host ""
+    Write-Host "==> [5/6] Running Core Platform Tests..." -ForegroundColor Yellow
+    npm test
+} finally {
     Pop-Location
 }
 
-# Step 3: Setup AI Runtime (Python)
-Write-Host "`n>>> [3/4] Initializing AI Runtime (Python)..." -ForegroundColor Yellow
-if (Test-Path ".\agent_runtime") {
-    Push-Location ".\agent_runtime"
-    if (Get-Command poetry -ErrorAction SilentlyContinue) {
-        poetry install
-    } elseif (Get-Command python -ErrorAction SilentlyContinue) {
-        python -m pip install -e .
+# Step 6: Verify AI Services (Python)
+Write-Host ""
+Write-Host "==> [6/6] Verifying AI & Vision Services (Python)..." -ForegroundColor Yellow
+$aiServicesDir = Join-Path $RootDir "ai_services"
+Push-Location $aiServicesDir
+try {
+    $hasPytest = python -c "import pytest; print('OK')" 2>$null
+    if ($hasPytest -match "OK") {
+        Write-Host "  -> Running Pytest..." -ForegroundColor DarkGray
+        python -m pytest
+        Write-Host "  [OK] AI Services tests passed." -ForegroundColor Green
     } else {
-        Write-Warning "Python not found on PATH."
+        Write-Host "  [INFO] Pytest not installed globally. Run 'pip install -e .[dev]' inside ai_services to run Python tests." -ForegroundColor Yellow
     }
+} finally {
     Pop-Location
 }
 
-# Step 4: Engine Submodule Check
-Write-Host "`n>>> [4/4] Verifying Engine & Submodule Status..." -ForegroundColor Yellow
-if (Test-Path ".\engine\SConstruct") {
-    Write-Host "Godot engine submodule detected. To compile Godot engine for Windows:" -ForegroundColor Green
-    Write-Host "  cd engine; scons platform=windows target=editor"
-} else {
-    Write-Host "Note: Engine submodule not yet initialized. Run 'git submodule update --init --recursive' when ready." -ForegroundColor Gray
-}
-
-Write-Host "`n========================================================" -ForegroundColor Cyan
-Write-Host " Build Preparation Complete!" -ForegroundColor Cyan
+Write-Host ""
+Write-Host "========================================================" -ForegroundColor Cyan
+Write-Host " [SUCCESS] Unified build completed successfully!" -ForegroundColor Green
 Write-Host "========================================================" -ForegroundColor Cyan

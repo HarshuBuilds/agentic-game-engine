@@ -1,66 +1,56 @@
+# =============================================================================
+# Agentic Game Engine - Unified Development Container
+# =============================================================================
 FROM mcr.microsoft.com/devcontainers/base:ubuntu-22.04
 
-# Avoid prompts during apt installation
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Install essential system build tools, libraries, Node.js, and Protobuf compiler
+# Install core build dependencies, C++ toolchains, Python, Git, and Protobuf compiler
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    clang \
+    clang-format \
     cmake \
-    ninja-build \
-    pkg-config \
     git \
     curl \
-    ca-certificates \
-    software-properties-common \
-    # Godot build dependencies (LinuxBSD platform)
-    libx11-dev \
-    libxcursor-dev \
-    libxinerama-dev \
-    libgl1-mesa-dev \
-    libglu-dev \
+    wget \
+    pkg-config \
     libasound2-dev \
     libpulse-dev \
     libudev-dev \
+    libx11-dev \
+    libxcursor-dev \
     libxi-dev \
+    libxinerama-dev \
     libxrandr-dev \
-    libwayland-dev \
-    # Protobuf & gRPC compilers
+    libgl1-mesa-dev \
+    libglu1-mesa-dev \
     protobuf-compiler \
-    libgrpc++-dev \
     protobuf-compiler-grpc \
+    libgrpc++-dev \
+    python3.11 \
+    python3.11-dev \
+    python3.11-venv \
+    python3-pip \
+    ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Node.js (v20.x LTS)
+# Install Node.js 20.x LTS
 RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
-    && apt-get install -y --no-install-recommends nodejs \
-    && npm install -g npm@latest
+    && apt-get install -y nodejs \
+    && rm -rf /var/lib/apt/lists/*
 
-# Install Python 3.11 & tooling
-RUN add-apt-repository ppa:deadsnakes/ppa -y \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends \
-        python3.11 \
-        python3.11-dev \
-        python3.11-venv \
-        python3-pip \
-    && rm -rf /var/lib/apt/lists/* \
-    && update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1 \
-    && update-alternatives --install /usr/bin/python python /usr/bin/python3.11 1
+# Set default python
+RUN update-alternatives --install /usr/bin/python python /usr/bin/python3.11 1 \
+    && update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1
 
-# Install global Python packages (SCons, Poetry, Linters)
-RUN python -m pip install --no-cache-dir --upgrade pip \
-    && python -m pip install --no-cache-dir \
-        scons \
-        poetry \
-        ruff \
-        mypy \
-        pytest \
-        pytest-asyncio \
-        grpcio-tools \
-        protobuf
+# Install global Python packages (SCons for Godot, Poetry, Ruff, MyPy, grpcio-tools)
+RUN pip install --no-cache-dir \
+    scons \
+    poetry \
+    ruff \
+    mypy \
+    pytest \
+    grpcio-tools
 
-# Set working directory
 WORKDIR /workspace
-
-ENV DEBIAN_FRONTEND=dialog

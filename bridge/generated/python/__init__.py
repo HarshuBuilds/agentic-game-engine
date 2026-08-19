@@ -1,1 +1,1 @@
-"""Generated Python Protobuf stubs for IPC Bridge."""
+# Generated Protocol Buffer stubs package for Python

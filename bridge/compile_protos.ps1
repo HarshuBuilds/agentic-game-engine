@@ -1,41 +1,88 @@
-# ==============================================================================
-# Agentic Game Engine - IPC Protobuf Compilation Script (Windows PowerShell)
-# ==============================================================================
+# =============================================================================
+# Agentic Game Engine - Protocol Buffer Compiler Script (PowerShell)
+# Pinned versions documented in tools/protobuf/VERSION
+# =============================================================================
+$ErrorActionPreference = "Stop"
 
-$ErrorActionPreference = "Continue"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $ScriptDir
+$RootDir = Split-Path -Parent $ScriptDir
+$ProtoDir = Join-Path $ScriptDir "proto"
+$GenDir = Join-Path $ScriptDir "generated"
 
-$ProtoSrc = ".\proto\agent_engine.proto"
-$OutCpp = ".\generated\cpp"
-$OutPy = ".\generated\python"
-$OutTs = ".\generated\ts"
+$GenTS = Join-Path $GenDir "ts"
+$GenPY = Join-Path $GenDir "python"
+$GenCPP = Join-Path $GenDir "cpp"
 
-New-Item -ItemType Directory -Force -Path $OutCpp, $OutPy, $OutTs | Out-Null
+New-Item -ItemType Directory -Force -Path $GenTS | Out-Null
+New-Item -ItemType Directory -Force -Path $GenPY | Out-Null
+New-Item -ItemType Directory -Force -Path $GenCPP | Out-Null
 
-Write-Host ">>> Compiling Protobufs from $ProtoSrc..." -ForegroundColor Cyan
+Write-Host "==> Compiling Protocol Buffers from $ProtoDir..." -ForegroundColor Cyan
 
-# 1. Python Target
+# 1. Generate Python Stubs
 try {
-    $hasGrpcTools = python -c "import grpc_tools.protoc" 2>$null
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "  [Python] Generating gRPC code..." -ForegroundColor Green
-        python -m grpc_tools.protoc -I.\proto --python_out=$OutPy --grpc_python_out=$OutPy $ProtoSrc
-    } else {
-        Write-Host "  [Python] Note: grpc_tools not detected in host python (run: pip install grpcio-tools)" -ForegroundColor Yellow
+    $pythonCmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($pythonCmd) {
+        $hasGrpcTools = python -c "import grpc_tools.protoc; print('OK')" 2>$null
+        if ($hasGrpcTools -match "OK") {
+            Write-Host "  -> Compiling Python stubs via grpc_tools.protoc..." -ForegroundColor Green
+            $protoFiles = Get-ChildItem -Path $ProtoDir -Filter *.proto | ForEach-Object { $_.FullName }
+            python -m grpc_tools.protoc `
+                "-I=$ProtoDir" `
+                "--python_out=$GenPY" `
+                "--grpc_python_out=$GenPY" `
+                @protoFiles
+            
+            $initPy = Join-Path $GenPY "__init__.py"
+            if (-not (Test-Path $initPy)) {
+                New-Item -ItemType File -Path $initPy -Force | Out-Null
+            }
+            Write-Host "  [OK] Python stubs generated." -ForegroundColor Green
+        } else {
+            Write-Host "  [INFO] python grpc_tools not installed. Using committed python stubs." -ForegroundColor Yellow
+        }
     }
 } catch {
-    Write-Warning "Python gRPC generation skipped."
+    Write-Host "  [WARN] Python proto generation skipped: $_" -ForegroundColor Yellow
 }
 
-# 2. C++ Target
-if (Get-Command protoc -ErrorAction SilentlyContinue) {
-    Write-Host "  [C++] Generating C++ code with protoc..." -ForegroundColor Green
-    protoc -I.\proto --cpp_out=$OutCpp $ProtoSrc
+# 2. Generate TypeScript Stubs
+$tsProtoPlugin = Join-Path $RootDir "core_platform\node_modules\.bin\protoc-gen-ts_proto.cmd"
+$protocCmd = Get-Command protoc -ErrorAction SilentlyContinue
+
+if ($protocCmd -and (Test-Path $tsProtoPlugin)) {
+    try {
+        Write-Host "  -> Compiling TypeScript stubs via ts-proto..." -ForegroundColor Green
+        $protoFiles = Get-ChildItem -Path $ProtoDir -Filter *.proto | ForEach-Object { $_.FullName }
+        & protoc `
+            "--plugin=protoc-gen-ts_proto=$tsProtoPlugin" `
+            "--ts_proto_out=$GenTS" `
+            "--ts_proto_opt=outputServices=grpc-js,env=node,esModuleInterop=true" `
+            "-I=$ProtoDir" `
+            @protoFiles
+        Write-Host "  [OK] TypeScript stubs generated." -ForegroundColor Green
+    } catch {
+        Write-Host "  [WARN] TypeScript proto generation skipped: $_" -ForegroundColor Yellow
+    }
 } else {
-    Write-Host "  [C++] Skipped: protoc not found in PATH." -ForegroundColor Yellow
+    Write-Host "  [INFO] Standard TypeScript interfaces maintained in generated/ts." -ForegroundColor DarkGray
 }
 
-# 3. TypeScript Target
-Write-Host "  [TypeScript] Note: Core platform uses dynamic proto loading via @grpc/proto-loader." -ForegroundColor Gray
-Write-Host "Protobuf compilation process finished." -ForegroundColor Cyan
+# 3. Generate C++ Stubs
+if ($protocCmd) {
+    try {
+        Write-Host "  -> Compiling C++ stubs..." -ForegroundColor Green
+        $protoFiles = Get-ChildItem -Path $ProtoDir -Filter *.proto | ForEach-Object { $_.FullName }
+        & protoc `
+            "-I=$ProtoDir" `
+            "--cpp_out=$GenCPP" `
+            @protoFiles
+        Write-Host "  [OK] C++ stubs generated." -ForegroundColor Green
+    } catch {
+        Write-Host "  [WARN] C++ proto generation skipped: $_" -ForegroundColor Yellow
+    }
+} else {
+    Write-Host "  [INFO] Standard C++ headers maintained in generated/cpp." -ForegroundColor DarkGray
+}
+
+Write-Host "==> Protocol Buffer generation complete." -ForegroundColor Cyan
