@@ -4,7 +4,7 @@ This document expands on the task breakdown provided in the `detailed_spec.md`, 
 
 ## Epic: Foundation Setup
 
-### [ ] Task 0.1: Meta-Repo Creation
+### [x] Task 0.1: Meta-Repo Creation
 **Objective:** Establish the root repository that will orchestrate all submodules and overarching configurations.
 - **Step 1:** Initialize the root directory as a git repository (`git init agentic-game-engine`).
 - **Step 2:** Create a comprehensive `.gitignore` file.
@@ -20,7 +20,7 @@ This document expands on the task breakdown provided in the `detailed_spec.md`, 
 - **Step 4:** Add the project's open-source license file (e.g., `LICENSE` with MIT or Apache 2.0 text).
 - **Step 5:** Commit the initial scaffolding to the `main` branch.
 
-### [ ] Task 0.2: Fork and Submodule Godot
+### [x] Task 0.2: Fork and Submodule Godot
 **Objective:** Integrate the Godot Engine into the meta-repo to allow deep custom agentic modifications while tracking upstream.
 - **Step 1:** Navigate to [Godot Engine on GitHub](https://github.com/godotengine/godot) and fork it to your organization's namespace.
 - **Step 2:** In the meta-repo root, run `git submodule add <your-fork-url> engine/`.
@@ -32,7 +32,7 @@ This document expands on the task breakdown provided in the `detailed_spec.md`, 
 - **Step 8:** Push the `agentic-dev` branch to your fork.
 - **Step 9:** Return to the meta-repo root and commit the `.gitmodules` and `engine/` submodule state.
 
-### [ ] Task 0.3: Fork and Submodule OpenCode
+### [x] Task 0.3: Fork and Submodule OpenCode
 **Objective:** Integrate the IDE layer (OpenCode/VSCodium) for developing in-editor agentic features.
 - **Step 1:** Navigate to the OpenCode (or VSCodium/VSCode) repository and fork it to your organization.
 - **Step 2:** In the meta-repo root, run `git submodule add <your-fork-url> ide/`.
@@ -44,7 +44,7 @@ This document expands on the task breakdown provided in the `detailed_spec.md`, 
 - **Step 8:** Push the `agentic-dev` branch to your fork.
 - **Step 9:** Return to the meta-repo root and commit the `ide/` submodule state.
 
-### [ ] Task 0.4: Agent Runtime Scaffold
+### [x] Task 0.4: Agent Runtime Scaffold
 **Objective:** Set up the Python environment that will host the AI agents and orchestrator.
 - **Step 1:** Ensure Python 3.11+ and [Poetry](https://python-poetry.org/) are installed on the host system.
 - **Step 2:** In the meta-repo root, initialize the project: `poetry new agent_runtime`.
@@ -60,7 +60,7 @@ This document expands on the task breakdown provided in the `detailed_spec.md`, 
 - **Step 7:** Scaffold a basic test: Create `tests/test_main.py` with a dummy test to ensure `pytest` runs correctly.
 - **Step 8:** Commit the `agent_runtime` directory setup to the meta-repo.
 
-### [ ] Task 0.5: IPC Bridge Scaffold
+### [x] Task 0.5: IPC Bridge Scaffold
 **Objective:** Define the communication protocols (gRPC/Protobuf) between the Engine and Runtime, and automate code generation.
 - **Step 1:** In the meta-repo root, create the bridge directory structure:
   - `mkdir -p bridge/proto bridge/generated/python bridge/generated/cpp bridge/generated/ts`
@@ -81,7 +81,7 @@ This document expands on the task breakdown provided in the `detailed_spec.md`, 
 - **Step 5:** Add `bridge/generated/` to `.gitignore` if the strategy is to generate on build, OR commit the generated code. (Decision: Recommend committing generated code initially to simplify developer onboarding, updating it via CI).
 - **Step 6:** Commit the `bridge/` structure and proto definitions.
 
-### [ ] Task 0.6: CI/CD Initialization
+### [x] Task 0.6: CI/CD Initialization
 **Objective:** Ensure code quality and build integrity across the meta-repo automatically.
 - **Step 1:** Create GitHub Actions directory: `mkdir -p .github/workflows`.
 - **Step 2:** Create `ci-main.yml`.
@@ -104,7 +104,7 @@ This document expands on the task breakdown provided in the `detailed_spec.md`, 
   - Run a basic Godot compile target to verify the submodule compiles (e.g., `scons platform=linuxbsd target=editor -j2`).
 - **Step 6:** Commit the CI workflows.
 
-### [ ] Task 0.7: Upstream Sync Automation
+### [x] Task 0.7: Upstream Sync Automation
 **Objective:** Automate the process of tracking upstream changes to minimize technical debt.
 - **Step 1:** Create a scripts directory: `mkdir scripts` in the meta-repo root.
 - **Step 2:** Create `scripts/sync_upstream.sh`.
@@ -116,7 +116,7 @@ This document expands on the task breakdown provided in the `detailed_spec.md`, 
   - Optionally, use `gh repo pr create` to automatically open a Pull Request from `upstream-tracking` into `agentic-dev` for review.
 - **Step 4:** Commit the scripts and workflow.
 
-### [ ] Task 0.8: Developer Environment Definition
+### [x] Task 0.8: Developer Environment Definition
 **Objective:** Provide a consistent, containerized development environment using DevContainers.
 - **Step 1:** Create the `.devcontainer` folder in the meta-repo root.
 - **Step 2:** Create `.devcontainer/Dockerfile`.

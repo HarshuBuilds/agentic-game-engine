@@ -106,28 +106,28 @@ service AgentOrchestrator {
 ## 7. Exhaustive Task Breakdown
 
 ### Epic: Foundation Setup
-- [ ] **Task 0.1: Meta-Repo Creation**
+- [x] **Task 0.1: Meta-Repo Creation**
   - Initialize empty Git repository `agentic-game-engine`.
   - Setup `.gitignore`, `README.md`, and license files.
-- [ ] **Task 0.2: Fork and Submodule Godot**
+- [x] **Task 0.2: Fork and Submodule Godot**
   - Fork Godot Engine.
   - Clone as submodule into `engine/`.
   - Create `agentic-dev` branch.
-- [ ] **Task 0.3: Fork and Submodule OpenCode**
+- [x] **Task 0.3: Fork and Submodule OpenCode**
   - Fork OpenCode.
   - Clone as submodule into `ide/`.
   - Create `agentic-dev` branch.
-- [ ] **Task 0.4: Agent Runtime Scaffold**
+- [x] **Task 0.4: Agent Runtime Scaffold**
   - Initialize `agent_runtime/` with Poetry.
   - Setup linting (ruff, mypy) and testing (pytest).
-- [ ] **Task 0.5: IPC Bridge Scaffold**
+- [x] **Task 0.5: IPC Bridge Scaffold**
   - Create `bridge/` directory.
   - Define `agent_engine.proto`.
   - Write compilation scripts for C++, Python, and TypeScript Protobuf generation.
-- [ ] **Task 0.6: CI/CD Initialization**
+- [x] **Task 0.6: CI/CD Initialization**
   - Setup GitHub Actions (or equivalent) for meta-repo to validate submodules.
   - Setup basic build checks for `engine/` and `agent_runtime/`.
-- [ ] **Task 0.7: Upstream Sync Automation**
+- [x] **Task 0.7: Upstream Sync Automation**
   - Create shell scripts/GitHub Actions to automate the fetching of upstream changes into `upstream-tracking` branches.
-- [ ] **Task 0.8: Developer Environment Definition**
+- [x] **Task 0.8: Developer Environment Definition**
   - Create `.devcontainer/devcontainer.json` installing SCons, CMake, Python 3.11+, Node.js, and Protobuf compiler.
