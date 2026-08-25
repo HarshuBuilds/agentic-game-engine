@@ -1,7 +1,0 @@
-[submodule "engine"]
-	path = engine
-	url = https://github.com/godotengine/godot.git
-	branch = agentic-dev
-[submodule "opencode"]
-	path = opencode
-	url = https://github.com/anomalyco/opencode.git

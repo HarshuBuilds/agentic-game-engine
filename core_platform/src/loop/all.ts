@@ -1,0 +1,17 @@
+export { AutonomousLoop } from './autonomous_loop.js';
+export type { LoopConfig, LoopResult, LoopStats, LoopDeps } from './autonomous_loop.js';
+export { IntentParser } from './intent_parser.js';
+export type { Intent } from './intent_parser.js';
+export { Planner, topologicalSort } from './planner.js';
+export type { TDD, Component, ImplementationTask } from './planner.js';
+export { CodeGenAgent } from './codegen.js';
+export { SimulatedBuildRunner, GodotBuildRunner, HeadlessSimGameRunner, HeadlessGodotRunner } from './runners.js';
+export { TelemetryAggregator } from './observer.js';
+export type { ObservationReport, Issue } from './observer.js';
+export { DebuggerAgent } from './debugger.js';
+export type { PatchResult, FileWithContent } from './debugger.js';
+export { QualityGateValidator } from './quality_gate.js';
+export type { GateResult, GateInput, ChecklistItem } from './quality_gate.js';
+export { writeIncident } from './incident_report.js';
+export type { IncidentInput, TimelineEntry } from './incident_report.js';
+export type { LLMClient, BuildRunner, GameRunner, BuildResult, GameRunResult, VisionReport, VisionAnalyzer } from './ports.js';

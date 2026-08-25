@@ -8,8 +8,8 @@ This document expands the architectural spec into a highly detailed, step-by-ste
 - [ ] **1.1.1** Initialize a separate daemon project workspace for the OpenCode agent runtime to ensure process isolation.
 - [ ] **1.1.2** Define Protobuf (`.proto`) schemas for bidirectional streaming communication between Engine Core and OpenCode daemon.
   - Define message types for FileIO, Command Execution, Network Requests, and Status Updates.
-- [ ] **1.1.3** Implement the gRPC server within the OpenCode daemon and the corresponding gRPC client in the Engine Core.
-- [ ] **1.1.4** Configure the transport layer to use Unix Domain Sockets (Linux/macOS) or Named Pipes (Windows) for low-latency IPC.
+- [ ] **1.1.3** Implement the gRPC/IPC server within the OpenCode daemon and the corresponding IPC client in the Engine Core.
+- [ ] **1.1.4** Configure the transport layer to use Unix Domain Sockets (Linux/macOS) or Named Pipes (Windows) / TCP for low-latency IPC.
 - [ ] **1.1.5** Implement daemon lifecycle management (start, monitor, kill, restart) within the Engine Core.
 
 ### Task 1.2: Implement OS-level sandboxing profiles
@@ -50,7 +50,7 @@ This document expands the architectural spec into a highly detailed, step-by-ste
 ### Task 2.3: Expose Checkpoint APIs
 - [ ] **2.3.1** Implement `CreateCheckpoint(checkpointName)` which performs `git add -A` and `git commit -m "Auto-Checkpoint: [checkpointName]"`.
 - [ ] **2.3.2** Implement `RestoreCheckpoint(commitHash)` which executes `git reset --hard [commitHash]` and `git clean -fd`.
-- [ ] **2.3.3** Expose these APIs to the planner/agent orchestration layer via the gRPC interface.
+- [ ] **2.3.3** Expose these APIs to the planner/agent orchestration layer via the gRPC/REST interface.
 
 ### Task 2.4: Wire up the "Pre-Operation Checkpoint" trigger
 - [ ] **2.4.1** Hook into the engine's Task Dispatcher to identify "Large Operations" (modifying >3 files or running build scripts).

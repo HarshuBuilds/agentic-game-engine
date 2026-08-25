@@ -1,0 +1,49 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-bg font-display text-text antialiased;
+  }
+
+  ::selection {
+    background-color: rgba(99, 102, 241, 0.45);
+  }
+}
+
+@layer components {
+  .input-base {
+    @apply h-9 w-full rounded-lg border border-borderc bg-bg px-3 text-sm text-text placeholder:text-muted transition-colors focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0f111a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #262b40;
+  border-radius: 8px;
+  border: 2px solid #0f111a;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3a4160;
+}
+
+::-webkit-scrollbar-corner {
+  background: #0f111a;
+}

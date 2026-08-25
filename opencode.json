@@ -1,0 +1,83 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  "provider": {
+    "naraya": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "NaraRouter",
+      "options": {
+        "baseURL": "https://router.bynara.id/v1",
+        "apiKey": "sk-nry-qO8SWASIfpbpixKOUfWTGDm-tniTUi-64KUFhMrlle8"
+      },
+
+      "models": {
+        "stepfun-3.7-flash": {
+          "name": "stepfun 3.7 flash",
+          "modalities": {
+            "input": ["text", "image"],
+            "output": ["text"]
+          }
+        },
+
+        "grok-4.5-free": {
+          "name": "Grok 4.5 free",
+          "modalities": {
+            "input": ["text", "image"],
+            "output": ["text"]
+          }
+        },
+
+        "qwen-3.8-max-free": {
+          "name": "qwen-3.8-max-free",
+          "modalities": {
+            "input": ["text"],
+            "output": ["text"]
+          }
+        },
+
+        "laguna-s-2.1": {
+          "name": "Laguna S 2.1",
+          "modalities": {
+            "input": ["text"],
+            "output": ["text"]
+          }
+        },
+
+        "agnes-2.0-flash": {
+          "name": "Agnes 2.0 Flash",
+          "modalities": {
+            "input": ["text", "image"],
+            "output": ["text"]
+          }
+        },
+
+        "mistral-large": {
+          "name": "Mistral Large",
+          "modalities": {
+            "input": ["text"],
+            "output": ["text"]
+          }
+        },
+
+        "mistral-medium-3-5": {
+          "name": "Mistral Medium 3.5",
+          "modalities": {
+            "input": ["text"],
+            "output": ["text"]
+          }
+        },
+
+        "ox-alpha": {
+          "name": "ox-alpha",
+          "modalities": {
+            "input": ["text", "image"],
+            "output": ["text"]
+          }
+        }
+      }
+    }
+  },
+
+  "model": "naraya/ox-alpha",
+  "small_model": "naraya/ox-alpha"
+}

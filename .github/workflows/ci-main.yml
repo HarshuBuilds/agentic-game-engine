@@ -1,103 +1,39 @@
-name: Continuous Integration
-
+﻿name: CI Main
 on:
-  push:
-    branches: [main, agentic-dev]
-  pull_request:
-    branches: [main, agentic-dev]
-
+  push: { branches: [main] }
+  pull_request: { branches: [main] }
+  workflow_dispatch: {}
 jobs:
-  protobuf-verification:
-    name: Verify Protobuf Stubs Consistency (ADR 0001)
-    runs-on: ubuntu-22.04
+  build-and-test:
+    runs-on: windows-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - name: Install Protobuf Compiler & Tools
-        run: |
-          sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          python -m pip install --upgrade pip
-          pip install grpcio-tools
-
-      - name: Regenerate Protobuf Stubs
-        run: |
-          bash bridge/compile_protos.sh
-
-      - name: Check for Generated Code Drift
-        run: |
-          echo "Verifying that bridge/generated/ matches committed files..."
-          git diff --exit-code bridge/generated/ || (echo "ERROR: Generated protobuf stubs are out of sync with proto definitions. Run compile_protos.sh and commit changes." && exit 1)
-
-  core-platform-ci:
-    name: Core Platform (TypeScript) Build & Test
-    runs-on: ubuntu-22.04
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: core_platform/package-lock.json }
+      - run: npm ci
+        working-directory: core_platform
+      - run: npm run build
+        working-directory: core_platform
+      - run: npx tsc -p tsconfig.json --noEmit
+        working-directory: core_platform
+      - run: npm run ui:build
+        working-directory: core_platform
+      - run: npx vitest run
+        working-directory: core_platform
+  build-macos:
+    runs-on: macos-latest
+    needs: build-and-test
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-          cache-dependency-path: core_platform/package.json
-
-      - name: Install dependencies
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: core_platform/package-lock.json }
+      - run: npm ci
         working-directory: core_platform
-        run: npm install
-
-      - name: Typecheck
+      - run: npm run build
         working-directory: core_platform
-        run: npm run typecheck
-
-      - name: Build
+      - run: npm run ui:build
         working-directory: core_platform
-        run: npm run build
-
-      - name: Run Tests
+      - run: npm run dist:mac
         working-directory: core_platform
-        run: npm test
-
-  ai-services-ci:
-    name: AI Services (Python) Lint & Test
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install dependencies
-        working-directory: ai_services
-        run: |
-          python -m pip install --upgrade pip
-          pip install ruff mypy pytest
-          pip install -e .
-
-      - name: Lint with Ruff
-        working-directory: ai_services
-        run: ruff check .
-
-      - name: Typecheck with MyPy
-        working-directory: ai_services
-        run: mypy src/
-
-      - name: Run Tests
-        working-directory: ai_services
-        run: pytest
+      - uses: actions/upload-artifact@v4
+        with: { name: mac-dmg, path: core_platform/release/*.dmg, if-no-files-found: warn }

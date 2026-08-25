@@ -106,26 +106,26 @@ service AgentOrchestrator {
 ## 7. Exhaustive Task Breakdown
 
 ### Epic: Foundation Setup
-- [x] **Task 0.1: Meta-Repo Creation**
+- [ ] **Task 0.1: Meta-Repo Creation**
   - Initialize root repository `agentic-game-engine`.
   - Setup `.gitignore`, `README.md`, and license files.
-- [x] **Task 0.2: Fork and Submodule Godot**
+- [ ] **Task 0.2: Fork and Submodule Godot**
   - Fork Godot Engine and add submodule configuration to `.gitmodules`.
   - Configure `agentic-dev` branch tracking.
-- [x] **Task 0.3: Fork and Submodule OpenCode**
+- [ ] **Task 0.3: Fork and Submodule OpenCode**
   - Fork OpenCode and add submodule configuration to `.gitmodules`.
   - Configure `agentic-dev` branch tracking.
-- [x] **Task 0.4: Core Platform & AI Services Scaffold**
+- [ ] **Task 0.4: Core Platform & AI Services Scaffold**
   - Initialize `core_platform/` in TypeScript (Node/ESM, strict typecheck, Vitest).
   - Initialize `ai_services/` in Python with linting (Ruff, MyPy) and testing (PyTest).
-- [x] **Task 0.5: IPC Bridge Scaffold & ADR 0001**
+- [ ] **Task 0.5: IPC Bridge Scaffold & ADR 0001**
   - Create `bridge/` directory with `agent_engine.proto` and `vision_service.proto`.
   - Provide cross-platform compilation scripts (`compile_protos.sh`, `compile_protos.ps1`).
   - Pre-generate and commit stubs in `bridge/generated/` per ADR 0001.
-- [x] **Task 0.6: CI/CD Initialization**
+- [ ] **Task 0.6: CI/CD Initialization**
   - Setup GitHub Actions `.github/workflows/ci-main.yml` with submodule validation, proto drift detection, and TypeScript/Python tests.
-- [x] **Task 0.7: Upstream Sync Automation**
+- [ ] **Task 0.7: Upstream Sync Automation**
   - Create `scripts/sync_upstream.sh` / `.ps1` and `.github/workflows/sync-upstream.yml` to automate upstream tracking.
-- [x] **Task 0.8: Developer Environment Definition**
+- [ ] **Task 0.8: Developer Environment Definition**
   - Create `.devcontainer/Dockerfile` and `devcontainer.json` installing SCons, CMake, Python 3.11+, Node.js 20, and Protobuf compiler.
 

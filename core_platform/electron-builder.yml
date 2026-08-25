@@ -1,0 +1,46 @@
+appId: com.agenticgame.engine
+productName: Agentic Engine
+copyright: Copyright (c) 2026 Agentic Game Engine contributors
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - electron/**/*
+  - dist/src/**/*
+  - dist-ui/**/*
+  - godot/**/*
+  - package.json
+
+asar: true
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: AgenticEngine-Setup-${version}.exe
+
+portable:
+  artifactName: AgenticEngine-Portable-${version}.exe
+
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+  identity: null
+
+dmg:
+  artifactName: AgenticEngine-${version}-${arch}.dmg
+
+linux:
+  target: AppImage
+  category: Development

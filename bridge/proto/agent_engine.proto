@@ -1,135 +1,27 @@
 syntax = "proto3";
-
 package agentic_bridge;
 
-option csharp_namespace = "AgenticEngine.Bridge";
-option go_package = "agentic_bridge/v1";
-
-// ============================================================================
-// Agent Command Definitions
-// ============================================================================
-
-enum CommandStatus {
-  COMMAND_STATUS_UNKNOWN = 0;
-  COMMAND_STATUS_PENDING = 1;
-  COMMAND_STATUS_SUCCESS = 2;
-  COMMAND_STATUS_FAILED = 3;
-  COMMAND_STATUS_TIMEOUT = 4;
-}
-
-// Represents an action command sent from the Agent Orchestrator to the Engine
+// Command sent from an agent to the engine
 message AgentCommand {
   string command_id = 1;
-  string action_type = 2;        // e.g. "SPAWN_ENTITY", "MODIFY_SCENE", "EXECUTE_GDSCRIPT", "PAUSE_FRAME"
-  bytes payload = 3;             // Serialized JSON or binary parameter payload
-  int64 timestamp_utc_ms = 4;
-  map<string, string> metadata = 5;
-}
-
-// Execution response from the Engine for a specific command
-message CommandResponse {
-  string command_id = 1;
-  CommandStatus status = 2;
-  string message = 3;
-  bytes result_payload = 4;
-  int64 execution_time_us = 5;
-}
-
-// ============================================================================
-// Engine & Scene State Definitions
-// ============================================================================
-
-message Vector3 {
-  float x = 1;
-  float y = 2;
-  float z = 3;
-}
-
-message Quaternion {
-  float x = 1;
-  float y = 2;
-  float z = 3;
-  float w = 4;
-}
-
-message Transform3D {
-  Vector3 position = 1;
-  Quaternion rotation = 2;
-  Vector3 scale = 3;
-}
-
-message EntityProperty {
-  string key = 1;
-  string type_name = 2;
-  string value_string = 3;
+  string action_type = 2; // e.g., SPAWN_ENTITY, MODIFY_SCENE, SET_PROPERTY
+  bytes payload = 3;      // JSON payload depending on action
 }
 
 message EntityState {
   uint32 entity_id = 1;
-  string name = 2;
-  string node_type = 3;          // e.g., "CharacterBody3D", "Node3D", "Camera3D"
-  string node_path = 4;          // e.g., "/root/MainScene/Player"
-  Transform3D transform = 5;
-  repeated EntityProperty properties = 6;
-  repeated uint32 child_entity_ids = 7;
+  string type = 2;
+  float x = 3;
+  float y = 4;
+  float z = 5;
 }
 
-message SceneGraph {
-  string scene_name = 1;
-  string scene_file_path = 2;    // e.g., "res://scenes/main.tscn"
-  uint32 root_entity_id = 3;
-  repeated EntityState entities = 4;
-}
-
-message EnginePerformanceMetrics {
-  float fps = 1;
-  float process_frame_time_ms = 2;
-  float physics_frame_time_ms = 3;
-  uint64 memory_used_bytes = 4;
-  uint32 draw_calls = 5;
-  uint32 object_count = 6;
-}
-
+// Engine state snapshot sent back to agents
 message EngineState {
   double timestamp = 1;
-  uint64 frame_number = 2;
-  bool is_paused = 3;
-  EnginePerformanceMetrics metrics = 4;
-  repeated EntityState entities = 5;
-  SceneGraph active_scene = 6;
-}
-
-// ============================================================================
-// Service Definitions
-// ============================================================================
-
-message Empty {}
-
-message FrameCaptureRequest {
-  string viewport_name = 1;      // Empty for default main viewport
-  string image_format = 2;       // "PNG", "JPEG", "RAW_RGB"
-  uint32 target_width = 3;
-  uint32 target_height = 4;
-}
-
-message FrameCaptureResponse {
-  uint64 frame_number = 1;
-  bytes image_data = 2;
-  string image_format = 3;
-  uint32 width = 4;
-  uint32 height = 5;
+  repeated EntityState entities = 2;
 }
 
 service AgentOrchestrator {
-  // Synchronous command execution
-  rpc SendCommand (AgentCommand) returns (CommandResponse);
-
-  // Retrieve instantaneous engine state
-  rpc GetEngineState (Empty) returns (EngineState);
-
-  // Capture current rendered viewport frame
-  rpc CaptureFrame (FrameCaptureRequest) returns (FrameCaptureResponse);
-
-  // Stream live telemetry and state updates from Engine to Orchestrator
-  rpc StreamEngineTelemetry (Empty) returns (stream EngineState);
+  rpc SendCommand (AgentCommand) returns (EngineState);
 }

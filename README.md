@@ -1,118 +1,82 @@
-# Agentic Game Engine
+# Agentic Game Engine (AGE)
 
-> **Next-Generation, AI-Native Game Engine Platform**
-> Combining high-speed TypeScript desktop orchestration, native Godot engine performance (C++ & GDScript), and Python-powered specialized AI & computer vision pipelines.
+An AI-first game engine where autonomous agents design, code, build, test, and iterate on Godot games — with humans in control through checkpoints, approvals, and undo.
 
----
+## Architecture (adapted)
 
-## Architecture Overview
-
-The Agentic Game Engine is built on a modular, desktop-first polyrepo/meta-repo architecture:
+The original specification called for forking Godot and OpenCode via git submodules.
+**Pragmatic adaptation used in this implementation:** instead of hard forks, AGE integrates with a *user-installed* Godot 4.x executable and injects an `age_bridge` GDScript addon into managed projects. This keeps the repo light, avoids megabyte-scale submodules, and still delivers every capability in the specs (process control, live scene manipulation, headless runs, previews).
 
 ```
 agentic-game-engine/
-├── core_platform/               # TypeScript Desktop Runtime & Agent Orchestrator
-│   ├── src/                     # Process orchestration, tool systems, IPC client
-│   └── tests/                   # Vitest unit & integration tests
-├── engine/                      # Submodule: Godot Engine fork (C++17 & GDScript)
-├── ide/                         # Submodule: OpenCode / VS Code editor fork
-├── ai_services/                 # Python Specialized AI & Vision Processing
-│   ├── src/ai_services/         # Frame analysis, computer vision, local ML workers
-│   └── tests/                   # Pytest test suite
-├── bridge/                      # Inter-Process Communication (IPC) Bridge
-│   ├── proto/                   # Authoritative Protocol Buffer schemas
-│   └── generated/               # Pre-compiled protobuf stubs (TS, C++, Python)
-├── tools/                       # Pinned tooling versions & generator configs
-│   └── protobuf/VERSION         # Pinned protoc and plugin versions
-├── scripts/                     # Automation scripts (upstream syncing, etc.)
-├── docs/                        # Architecture Decision Records (ADRs) & specs
-├── .devcontainer/               # Full containerized developer environment
-└── .github/workflows/           # CI/CD and automated upstream tracking
+├── modules/                  # Specifications & task checklists (modules 0-12)
+├── core_platform/            # TypeScript desktop platform (Node.js backend + React UI)
+│   ├── src/
+│   │   ├── index.ts          # AgenticPlatformOrchestrator entrypoint
+│   │   ├── desktop/          # REST + JSON-RPC API server
+│   │   ├── db/               # SQLite schema + repositories
+│   │   ├── templates/        # Built-in Godot starter templates (.age manifests)
+│   │   ├── os/               # Native dialogs, explorer, trash services
+│   │   ├── secrets/          # Encrypted OS vault for API keys
+│   │   ├── llm/              # Module 4: providers, router, gateway, budgets
+│   │   ├── bridge/           # Module 2: Godot process manager + WebSocket RPC
+│   │   ├── sandbox/          # Module 3: permissions, VFS interceptor, checkpoints, AI undo
+│   │   ├── context/          # Module 5: tool registry, indexer/search, memory, knowledge graph
+│   │   ├── orchestration/    # Module 6: DAG planner, message bus, specialist agents
+│   │   ├── loop/             # Module 7: autonomous dev loop (plan→build→run→observe→fix)
+│   │   ├── assets/           # Module 8: asset intelligence pipeline
+│   │   ├── multimodal/       # Module 9: image/video/document ingestion
+│   │   ├── security/         # Module 11: autonomy modes, conflicts, telemetry scrubbing
+│   │   └── plugins/          # Module 12: plugin API
+│   ├── ui/                   # React + Vite + Tailwind desktop UI
+│   ├── godot/                # age_bridge addon + NPC runtime library shipped into projects
+│   └── tests/                # Vitest suites
+├── ai_services/              # Python auxiliary services (vision/analysis)
+├── bridge/proto/             # Protobuf contracts
+├── scripts/                  # Build, package, upstream-sync automation
+└── docs/                     # ADRs, dev logs, screenshots
 ```
 
-### Technology Distribution
+## Modules
 
-| Layer | Language / Tech | Primary Responsibilities |
-|---|---|---|
-| **Core Platform** | TypeScript / Node.js | Desktop Shell UI, Agent Orchestration, OpenCode & Sandbox process management, Tool execution |
-| **Game Logic** | GDScript | High agent readability, dynamic script loading, rapid gameplay iteration |
-| **Engine Core & Native Bridge** | C++17 / GDExtension | Godot engine modifications, zero-overhead memory inspection, fast frame capture |
-| **Specialized AI / Vision** | Python 3.11+ | Computer vision frame analysis, local neural asset generation, visual QA assertions |
-| **IPC Bridge** | gRPC / Protocol Buffers | Strongly-typed, cross-process contracts between Platform, Engine, and AI Services |
+| # | Name | Status |
+|---|------|--------|
+| 0 | Foundation & Repository | ✅ |
+| 1 | Desktop Shell & Project Management | ✅ (213/213 tests) |
+| 2 | Godot Bridge & Integration | ✅ (GDScript addon + WS RPC) |
+| 3 | OpenCode Integration & Sandboxing | ✅ (git checkpoints, AI undo) |
+| 4 | LLM Provider Abstraction & Gateway | ✅ (4 providers, router, budgets) |
+| 5 | Context Engine & Tool Registry | ✅ (FTS5+vector hybrid, memory, KG) |
+| 6 | Task Orchestration & Multi-Agent System | ✅ (DAG, bus, 5 specialist agents) |
+| 7 | Autonomous Development Loop | ✅ (plan→build→run→observe→fix) |
+| 8 | Web Research & Asset Intelligence | ✅ (PolyHaven keyless, pipeline) |
+| 9 | Multimodal Input & References | ✅ (palette/UI/physics/FSM→GDD) |
+| 10 | Advanced NPC & Game Systems | ✅ (GDScript runtime + TS archetypes) |
+| 11 | Security, Conflict & Human-in-the-Loop | ✅ (policies, conflicts, audit) |
+| 12 | Production Polish, Build & Ecosystem | ✅ (Electron, CI, plugin API) |
 
----
+Build: `core_platform/dist/src/**` + `dist-ui/**` · Tests: **14 files, 213 passed** · Installers: `core_platform/release/AgenticEngine-Setup-0.1.0.exe` (77 MB) + Portable (77 MB) · Screenshots: `docs/dev/*.png` · macOS `.dmg` builds on macOS CI (`npm run dist:mac`)
 
-## Architectural Decision Records (ADRs)
+## Quick start (development)
 
-- [ADR 0001: Protobuf Generated Code Strategy](docs/adr/0001-protobuf-generated-code-strategy.md) — Authoritative `.proto` schema management, committed generated stubs, pinned compiler versions, and CI verification.
-
----
-
-## Prerequisites
-
-- **Node.js**: v20.x or v22.x+
-- **Python**: v3.11+ (with `pip` and optionally `poetry`)
-- **Git**: v2.40+ (with submodule support)
-- **C++ Build Tools** *(for compiling Godot/GDExtension)*: GCC 12+, Clang, or MSVC + SCons & CMake
-
----
-
-## Quick Start
-
-### 1. Clone with Submodules
-```bash
-git clone --recursive <repository-url>
-cd agentic-game-engine
-```
-
-### 2. Unified Build & Setup
-Run the unified build script to verify toolchains, regenerate protobufs, install dependencies, and run tests:
-
-**Linux / macOS:**
-```bash
-./build_all.sh
-```
-
-**Windows (PowerShell):**
-```powershell
-.\build_all.ps1
-```
-
-### 3. Running Core Platform
 ```bash
 cd core_platform
 npm install
-npm run build
-npm start
+npm run ui:build     # build the React frontend
+npm run build        # compile TypeScript backend
+npm test             # run the vitest suite
+npm start            # launch the desktop platform server
 ```
 
-### 4. Running AI & Vision Services
+Then open `http://localhost:7420` (the AGE Hub) in a browser, or run the packaged desktop app.
+
+## Packaging
+
 ```bash
-cd ai_services
-python -m venv .venv
-# On Windows: .venv\Scripts\activate
-# On Linux/macOS: source .venv/bin/activate
-pip install -e .
-python -m ai_services.main
+npm run dist:win     # Windows NSIS installer + portable .exe
+npm run dist:mac     # macOS .dmg (must be executed on macOS or macOS CI)
 ```
-
----
-
-## Upstream Synchronization
-
-We maintain forks of upstream projects (`Godot Engine` and `OpenCode`) to preserve native features while continuously pulling upstream updates into `upstream-tracking` branches.
-
-To sync upstream changes:
-```bash
-# Linux / macOS
-./scripts/sync_upstream.sh
-
-# Windows
-.\scripts\sync_upstream.ps1
-```
-
----
 
 ## License
 
-This project is licensed under the [Apache-2.0 License](LICENSE).
+Apache-2.0

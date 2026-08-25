@@ -1,0 +1,179 @@
+export interface TemplateInfo {
+  template_id: string;
+  name: string;
+  description: string;
+  category: string;
+}
+
+export interface ProjectRecord {
+  project_id: string;
+  name: string;
+  description: string | null;
+  path: string;
+  template_used: string;
+  engine_version: string;
+  last_accessed: string;
+  is_favorite: boolean;
+  is_missing: boolean;
+}
+
+export interface Preferences {
+  theme: string;
+  default_project_path: string;
+  auto_save: boolean;
+}
+
+export type ViewId =
+  | 'projects'
+  | 'templates'
+  | 'agents'
+  | 'learn'
+  | 'settings'
+  | 'security';
+
+/* ----------------------------- LLM providers ----------------------------- */
+
+export type SecretKey =
+  | 'openai_api_key'
+  | 'anthropic_api_key'
+  | 'gemini_api_key'
+  | 'ollama_base_url';
+
+export interface SecretStatusEntry {
+  configured: boolean;
+  preview?: string | null;
+}
+
+export interface SecretsStatus {
+  status: Partial<Record<SecretKey, SecretStatusEntry>>;
+  privacy: boolean;
+}
+
+export interface LlmModelInfo {
+  id: string;
+  label: string;
+  tier: string;
+  capabilities: string[];
+  provider: string;
+  input_per_1k_usd: number;
+  output_per_1k_usd: number;
+}
+
+export interface LlmMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface LlmGeneratePayload {
+  messages: LlmMessage[];
+  offlineOnly?: boolean;
+}
+
+export interface LlmUsage {
+  total_tokens?: number | null;
+  estimated_cost_usd?: number | null;
+}
+
+export interface LlmGenerationResult {
+  content: string;
+  model_used: string;
+  provider: string;
+  usage: LlmUsage;
+}
+
+export interface LlmUsageSummary {
+  total_tokens?: number | null;
+  total_cost_usd?: number | null;
+  request_count?: number | null;
+}
+
+export interface LlmUsageEntry {
+  ts?: string | null;
+  provider?: string | null;
+  model?: string | null;
+  model_used?: string | null;
+  total_tokens?: number | null;
+  tokens?: number | null;
+  estimated_cost_usd?: number | null;
+  cost_usd?: number | null;
+  usage?: LlmUsage | null;
+}
+
+export interface LlmUsageResponse {
+  summary: LlmUsageSummary;
+  recent: LlmUsageEntry[];
+}
+
+export interface LlmBudgets {
+  enabled: boolean;
+  monthly_limit_usd: number;
+}
+
+/* --------------------------------- Tools --------------------------------- */
+
+export type ToolRiskLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export interface ToolInfo {
+  tool_id: string;
+  name: string;
+  description: string;
+  category: string;
+  risk_level: ToolRiskLevel | string;
+  execution_timeout_ms: number;
+}
+
+export interface ToolExecutePayload {
+  inputs: Record<string, unknown>;
+  workspace_root?: string;
+  approved?: boolean;
+}
+
+export interface ToolApprovalPending {
+  needs_approval: true;
+  reason: string;
+}
+
+export interface ToolExecutionComplete {
+  needs_approval?: false;
+  ok: boolean;
+  output?: unknown;
+  error?: string | null;
+}
+
+export type ToolExecuteResponse = ToolApprovalPending | ToolExecutionComplete;
+
+/* ------------------------------ Index/search ----------------------------- */
+
+export interface SearchHit {
+  path: string;
+  score: number;
+  snippet: string;
+}
+
+/* ---------------------------- Jobs / agent runs --------------------------- */
+
+export type JobStatus = 'running' | 'completed' | 'escalated' | 'failed';
+
+export interface JobRecord {
+  id: string;
+  kind: string;
+  status: JobStatus;
+  result?: unknown;
+  error?: string | null;
+}
+
+/* -------------------------------- Security ------------------------------- */
+
+export type SecurityMode = 'assisted' | 'balanced' | 'autonomous';
+
+export interface SecurityPolicy {
+  mode: SecurityMode | string;
+  criticalFiles: string[];
+  unsafePatterns: string[];
+}
+
+export interface AuditEntry {
+  ts?: string | null;
+  event?: string | null;
+  payload?: unknown;
+}
