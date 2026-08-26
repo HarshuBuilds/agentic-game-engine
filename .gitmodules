@@ -1,0 +1,7 @@
+[submodule "engine"]
+	path = engine
+	url = https://github.com/godotengine/godot.git
+	branch = 4.3
+[submodule "ide"]
+	path = ide
+	url = https://github.com/sst/opencode.git
