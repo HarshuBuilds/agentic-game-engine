@@ -22,6 +22,13 @@ import type {
 declare global {
   interface Window {
     __AGE_API__?: string;
+    engine?: {
+      invoke: (
+        method: string,
+        path: string,
+        body?: unknown,
+      ) => Promise<{ status: number; json: unknown }>;
+    };
   }
 }
 
@@ -50,15 +57,38 @@ export type UpdateProjectPatch = Partial<
 >;
 
 /**
- * Typed REST client for the Agentic Engine desktop backend.
- * Endpoint groups: projects, preferences, llm, secrets, tools, index/search,
- * jobs (loop + orchestration) and security.
+ * Typed client for the Agentic Engine.
+ * In the packaged app it talks to the in-process engine via an IPC bridge
+ * (window.engine — no HTTP backend, no port). In dev web it falls back to
+ * fetching the local platform server.
  */
 export class DesktopApi {
-  protected readonly baseUrl: string = resolveBaseUrl();
+  private readonly baseUrl: string = resolveBaseUrl();
+  private get useIpc(): boolean {
+    return typeof window !== 'undefined' && !!window.engine;
+  }
 
   protected async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const { method = 'GET', body } = options;
+
+    if (this.useIpc && window.engine) {
+      let out: { status: number; json: unknown };
+      try {
+        out = await window.engine.invoke(method, path, body);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        throw new Error(`Engine call failed: ${message}`);
+      }
+      if (out.status >= 200 && out.status < 300) {
+        return (out.json ?? {}) as T;
+      }
+      let message = `Request failed with status ${out.status}`;
+      const data = out.json as { error?: unknown } | null;
+      if (data && typeof data.error === 'string') {
+        message = data.error;
+      }
+      throw new Error(message);
+    }
 
     let response: Response;
     try {

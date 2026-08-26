@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbHandle } from './database.js';
 
 export interface UserPreferences {
   theme: string;
@@ -17,9 +17,9 @@ export interface PreferencesPatch {
 type SqlRow = Record<string, null | number | bigint | string | Uint8Array>;
 
 export class PreferencesRepository {
-  private database: DatabaseSync;
+  private database: DbHandle;
 
-  constructor(db: DatabaseSync) {
+  constructor(db: DbHandle) {
     this.database = db;
   }
 

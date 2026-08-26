@@ -1,6 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbHandle } from './database.js';
 
-export function applySchema(db: DatabaseSync): void {
+export function applySchema(db: DbHandle): void {
   db.exec('PRAGMA journal_mode=WAL;');
   db.exec('PRAGMA foreign_keys=ON;');
   db.exec(`

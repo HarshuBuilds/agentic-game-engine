@@ -1,21 +1,65 @@
-import { app, BrowserWindow, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  shell,
+  ipcMain,
+} from 'electron';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __root = path.join(__dirname, '..');
 
 const DEV = process.env.AGE_DEV === '1';
 
 let mainWindow = null;
 let orchestrator = null;
 
-async function startBackend() {
+async function startEngine() {
   const dataDir = path.join(app.getPath('appData'), 'AgenticGameEngine');
   fs.mkdirSync(dataDir, { recursive: true });
-  const mod = await import('../dist/src/index.js');
-  orchestrator = new mod.AgenticPlatformOrchestrator({ dataDir });
-  const port = await orchestrator.start();
-  console.log(`[age] backend listening on http://127.0.0.1:${port}`);
-  return port;
+  const entry = pathToFileURL(path.join(__root, 'dist', 'src', 'index.js')).href;
+  const mod = await import(entry);
+  orchestrator = new mod.AgenticPlatformOrchestrator({ dataDir, port: 0 });
+  enginePort = await orchestrator.start();
+  console.log(`[age] engine ready on http://127.0.0.1:${enginePort} (in-process)`);
+  return orchestrator;
+}
+
+// AGENTIC_ENGINE_MOD — in-process engine bridge (no separate backend process).
+// The engine's HTTP server runs inside this process on an ephemeral port; IPC
+// forwards renderer calls to it. No manual backend, no port to configure.
+let enginePort = 0;
+
+function registerIpcBridge() {
+  ipcMain.handle('engine:platform', () => process.platform);
+  ipcMain.handle('engine:port', async () => enginePort);
+  ipcMain.handle('engine:api', async (_event, payload) => {
+    const { method = 'GET', path: routePath = '/', body } = payload ?? {};
+    if (!enginePort) throw new Error('engine not started');
+    const url = `http://127.0.0.1:${enginePort}${routePath || '/'}`;
+    const methodUpper = String(method).toUpperCase();
+    const init = {
+      method: methodUpper,
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    };
+    const resp = await fetch(url, init);
+    let json = null;
+    try {
+      json = await resp.json();
+    } catch {
+      json = null;
+    }
+    if (!resp.ok && json === null) {
+      const err = new Error(`engine call failed (${resp.status}): ${url}`);
+      err.code = String(resp.status);
+      throw err;
+    }
+    return { status: resp.status, json };
+  });
 }
 
 function createWindow(port) {
@@ -30,6 +74,7 @@ function createWindow(port) {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      preload: path.join(__dirname, 'preload.cjs'),
     },
   });
 
@@ -51,11 +96,11 @@ function createWindow(port) {
 
 app.whenReady().then(async () => {
   try {
-    let port = 7420;
+    registerIpcBridge();
     if (!DEV) {
-      port = await startBackend();
+      await startEngine();
     }
-    createWindow(port);
+    createWindow(7420);
   } catch (err) {
     console.error('[age] fatal during startup:', err);
     app.quit();

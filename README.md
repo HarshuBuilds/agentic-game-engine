@@ -7,6 +7,8 @@ An AI-first game engine where autonomous agents design, code, build, test, and i
 The original specification called for forking Godot and OpenCode via git submodules.
 **Pragmatic adaptation used in this implementation:** instead of hard forks, AGE integrates with a *user-installed* Godot 4.x executable and injects an `age_bridge` GDScript addon into managed projects. This keeps the repo light, avoids megabyte-scale submodules, and still delivers every capability in the specs (process control, live scene manipulation, headless runs, previews).
 
+**The desktop app is fully self-contained (no backend to run).** The engine logic (SQLite, LLM gateway, tools, orchestration, autonomous loop, security) runs **inside the Electron main process** on an in-process server; the React UI talks to it through a `contextBridge` IPC bridge (`electron/preload.cjs` + `ipcMain.handle('engine:api')`). There is no separate backend process, no port to configure, and Godot 4.3 is bundled under `core_platform/resources/godot/` (fetched via `scripts/fetch_godot.ps1`) — one app, everything embedded.
+
 ```
 agentic-game-engine/
 ├── modules/                  # Specifications & task checklists (modules 0-12)

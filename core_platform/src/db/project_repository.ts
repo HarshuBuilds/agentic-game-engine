@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbHandle } from './database.js';
 import { existsSync } from 'node:fs';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -66,9 +66,9 @@ function mapProjectRow(row: SqlRow | undefined): ProjectRow | undefined {
 }
 
 export class ProjectRepository {
-  private database: DatabaseSync;
+  private database: DbHandle;
 
-  constructor(db: DatabaseSync) {
+  constructor(db: DbHandle) {
     this.database = db;
   }
 
@@ -142,8 +142,8 @@ export class ProjectRepository {
   touchProject(projectId: string): boolean {
     const result = this.database
       .prepare('UPDATE projects SET last_accessed = CURRENT_TIMESTAMP WHERE project_id = ?')
-      .run(projectId);
-    return Number(result.changes) > 0;
+      .run(projectId) as { changes?: number } | undefined;
+    return Number((result as { changes?: number })?.changes ?? 0) > 0;
   }
 
   deleteProjectRecord(projectId: string): void {
@@ -151,14 +151,13 @@ export class ProjectRepository {
   }
 
   recordRecentFile(projectId: string, filePath: string): RecentFileRow {
-    const result = this.database
+    this.database
       .prepare('INSERT INTO recent_files (project_id, file_path) VALUES (?, ?)')
       .run(projectId, filePath);
-    const id = Number(result.lastInsertRowid);
     const row = this.database
-      .prepare('SELECT id, project_id, file_path, opened_at FROM recent_files WHERE id = ?')
-      .get(id) as SqlRow | undefined;
-    if (!row) throw new Error(`Failed to read back recent file ${id}`);
+      .prepare('SELECT id, project_id, file_path, opened_at FROM recent_files WHERE project_id = ? ORDER BY id DESC LIMIT 1')
+      .get(projectId) as SqlRow | undefined;
+    if (!row) throw new Error(`Failed to read back recent file for ${projectId}`);
     return {
       id: Number(row.id),
       project_id: String(row.project_id),
