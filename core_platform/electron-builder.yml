@@ -13,6 +13,11 @@ files:
   - godot/**/*
   - package.json
 
+extraResources:
+  - from: resources/godot
+    to: godot
+    filter: ["**/*"]
+
 asar: true
 
 win:

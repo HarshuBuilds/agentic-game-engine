@@ -94,6 +94,7 @@ describe('ProcessLauncher.resolveExecutable', () => {
     const launcher = new ProcessLauncher({
       env: {},
       searchDirs: [missingDir],
+      bundledCandidates: [],
     });
     expect(() => launcher.resolveExecutable()).toThrow(/GODOT_BIN_PATH/);
     try {

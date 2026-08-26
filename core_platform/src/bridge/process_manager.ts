@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 
 export type GodotLogLevel = 'error' | 'warning' | 'info';
 export type GodotStream = 'stdout' | 'stderr';
@@ -188,6 +189,7 @@ export type LaunchMode = 'headless_editor' | 'headless_game' | 'windowed_game';
 export interface LauncherOptions {
   searchDirs?: string[];
   env?: NodeJS.ProcessEnv;
+  bundledCandidates?: string[];
 }
 
 export interface LaunchConfig {
@@ -278,6 +280,24 @@ export class ProcessLauncher {
     return [...exes].sort((a, b) => score(a) - score(b) || a.localeCompare(b));
   }
 
+  private _bundledCandidates(): string[] {
+    if (this.options.bundledCandidates !== undefined) return this.options.bundledCandidates;
+    const out: string[] = [];
+    // Packaged Electron: process.resourcesPath/godot/
+    const packaged = (process as unknown as { resourcesPath?: string }).resourcesPath;
+    if (packaged) out.push(path.join(packaged, 'godot', 'Godot_v4.3-stable_win64.exe'));
+    // Dev layout: core_platform/resources/godot/ relative to this file (dist/src/bridge)
+    try {
+      const here = path.dirname(fileURLToPath(import.meta.url));
+      out.push(path.join(here, '../../../resources/godot/Godot_v4.3-stable_win64.exe'));
+      out.push(path.join(here, '../../../../core_platform/resources/godot/Godot_v4.3-stable_win64.exe'));
+    } catch { /* ignore */ }
+    // Fallback: cwd-relative
+    out.push(path.resolve('core_platform/resources/godot/Godot_v4.3-stable_win64.exe'));
+    out.push(path.resolve('resources/godot/Godot_v4.3-stable_win64.exe'));
+    return out;
+  }
+
   private _scanForExe(): string | null {
     for (const dir of this._searchDirs()) {
       if (!existsSync(dir)) continue;
@@ -304,6 +324,8 @@ export class ProcessLauncher {
     const envPath = env['GODOT_BIN_PATH'];
     if (envPath) checked.push(envPath);
     if (configuredPath) checked.push(configuredPath);
+    // AGENTIC_ENGINE_MOD — bundled Godot shipped inside AGE app (one-place experience)
+    checked.push(...this._bundledCandidates());
     for (const candidate of checked) {
       if (this._isExecutableFile(candidate)) return path.resolve(candidate);
     }
