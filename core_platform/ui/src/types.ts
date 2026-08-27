@@ -37,7 +37,10 @@ export type SecretKey =
   | 'openai_api_key'
   | 'anthropic_api_key'
   | 'gemini_api_key'
-  | 'ollama_base_url';
+  | 'ollama_base_url'
+  | 'custom_base_url'
+  | 'custom_api_key'
+  | 'custom_model_name';
 
 export interface SecretStatusEntry {
   configured: boolean;

@@ -3,6 +3,7 @@ import type { ToolRegistry } from './tool_registry.js';
 import { createFilesystemTools } from './tools/filesystem_tools.js';
 import { createEngineTools } from './tools/engine_tools.js';
 import type { SceneApiLike } from './tools/engine_tools.js';
+import { createUtilityTools } from './tools/utility_tools.js';
 import type { ITool } from './types.js';
 
 export interface DefaultToolDeps {
@@ -23,6 +24,9 @@ export function registerDefaultTools(
   };
 
   for (const tool of createFilesystemTools({ workspaceRoot: deps.workspaceRoot })) {
+    ensure(tool);
+  }
+  for (const tool of createUtilityTools({ workspaceRoot: deps.workspaceRoot })) {
     ensure(tool);
   }
   if (deps.sceneApi) {

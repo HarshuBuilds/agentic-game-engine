@@ -1,6 +1,14 @@
 import { OSSecretsVault } from './os_vault.js';
 
-export const KNOWN_PROVIDER_KEYS = ['openai_api_key', 'anthropic_api_key', 'gemini_api_key', 'ollama_base_url'] as const;
+export const KNOWN_PROVIDER_KEYS = [
+  'openai_api_key',
+  'anthropic_api_key',
+  'gemini_api_key',
+  'ollama_base_url',
+  'custom_base_url',
+  'custom_api_key',
+  'custom_model_name',
+] as const;
 export type KnownProviderKey = (typeof KNOWN_PROVIDER_KEYS)[number];
 
 const ENV_FALLBACKS: Record<KnownProviderKey, readonly string[]> = {
@@ -8,6 +16,9 @@ const ENV_FALLBACKS: Record<KnownProviderKey, readonly string[]> = {
   anthropic_api_key: ['ANTHROPIC_API_KEY'],
   gemini_api_key: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
   ollama_base_url: ['OLLAMA_BASE_URL'],
+  custom_base_url: ['CUSTOM_LLM_BASE_URL'],
+  custom_api_key: ['CUSTOM_LLM_API_KEY'],
+  custom_model_name: ['CUSTOM_LLM_MODEL'],
 };
 
 export interface SecretStatus {
@@ -27,6 +38,8 @@ function envLookup(key: KnownProviderKey): { value: string; variable: string } |
 
 function previewValue(key: KnownProviderKey, value: string): string | null {
   if (key === 'ollama_base_url') return value;
+  if (key === 'custom_base_url') return value;
+  if (key === 'custom_model_name') return value;
   if (value.length < 12) return `${value.slice(0, 2)}...`;
   return `${value.slice(0, 4)}...${value.slice(-4)}`;
 }

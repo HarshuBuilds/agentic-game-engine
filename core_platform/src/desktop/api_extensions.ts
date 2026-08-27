@@ -11,6 +11,7 @@ import { OllamaProvider } from '../llm/providers/ollama_provider.js';
 import { OpenAIProvider } from '../llm/providers/openai_provider.js';
 import { AnthropicProvider } from '../llm/providers/anthropic_provider.js';
 import { GeminiProvider } from '../llm/providers/gemini_provider.js';
+import { CustomProvider } from '../llm/providers/custom_provider.js';
 import { getToolRegistry } from '../context/tool_registry.js';
 import { registerDefaultTools } from '../context/register_default_tools.js';
 import { ProjectIndexer } from '../context/indexer/project_indexer.js';
@@ -71,6 +72,11 @@ export function registerApiExtensions(app: Express, ctx: PlatformContext): Map<s
       new OpenAIProvider(undefined, () => safeGet('openai_api_key')),
       new AnthropicProvider(() => safeGet('anthropic_api_key'), undefined),
       new GeminiProvider(() => safeGet('gemini_api_key'), undefined),
+      new CustomProvider({
+        baseUrlGetter: () => safeGet('custom_base_url'),
+        apiKeyGetter: () => safeGet('custom_api_key'),
+        modelNameGetter: () => safeGet('custom_model_name') ?? undefined,
+      }),
     ],
     costTracker
   );

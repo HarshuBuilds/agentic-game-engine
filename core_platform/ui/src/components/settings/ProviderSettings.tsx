@@ -91,8 +91,12 @@ export default function ProviderSettings() {
     anthropic_api_key: '',
     gemini_api_key: '',
     ollama_base_url: '',
+    custom_base_url: '',
+    custom_api_key: '',
+    custom_model_name: '',
   });
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<SecretKey>>(new Set());
+  const [customBusy, setCustomBusy] = useState(false);
 
   const [budgets, setBudgets] = useState<LlmBudgets | null>(null);
   const [budgetLimitText, setBudgetLimitText] = useState('');
@@ -190,6 +194,32 @@ export default function ProviderSettings() {
   const parseLimit = (): number | null => {
     const limit = Number.parseFloat(budgetLimitText);
     return Number.isFinite(limit) && limit > 0 ? limit : null;
+  };
+
+  const handleSaveCustom = async () => {
+    setCustomBusy(true);
+    try {
+      const baseUrl = inputValues.custom_base_url.trim();
+      if (!baseUrl) {
+        push('Enter a Custom Provider base URL (OpenAI-compatible endpoint).', 'error');
+        return;
+      }
+      if (inputValues.custom_api_key.trim()) {
+        await desktopApi.saveSecret('custom_api_key', inputValues.custom_api_key.trim());
+      }
+      await desktopApi.saveSecret('custom_base_url', baseUrl);
+      if (inputValues.custom_model_name.trim()) {
+        await desktopApi.saveSecret('custom_model_name', inputValues.custom_model_name.trim());
+      }
+      setInputValues((prev) => ({ ...prev, custom_api_key: '', custom_base_url: '', custom_model_name: '' }));
+      await refreshSecrets();
+      push('Custom provider configured.', 'success');
+    } catch (err: unknown) {
+      push(errorMessage(err, 'Failed to save the custom provider.'), 'error');
+    } finally {
+      setCustomBusy(false);
+      setBusyKeys(new Set(busyKeys));
+    }
   };
 
   const handleSaveBudget = async () => {
@@ -326,9 +356,94 @@ export default function ProviderSettings() {
             );
           })}
         </div>
-      </section>
 
-      {/* ------------------------------- Budget -------------------------------- */}
+        {/* --------------------------- Custom provider --------------------------- */}
+        <div className="mt-4 flex flex-col rounded-xl border border-dashed border-accent/50 bg-bg/40 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-white">Custom (OpenAI-compatible)</p>
+            {status?.status?.['custom_base_url']?.configured ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                Configured
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-borderc bg-bg px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted">
+                <span className="h-1.5 w-1.5 rounded-full bg-muted/60" />
+                Set up
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            Connect any OpenAI-compatible endpoint (OpenRouter, LM Studio, vLLM, Together, local
+            servers…). Supply the base URL (e.g. <span className="font-mono">https://api.example.com/v1</span>),
+            an API key if required, and the model name to expose in the router.
+          </p>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label htmlFor="custom-base" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted">
+                Base URL
+              </label>
+              <input
+                id="custom-base"
+                type="text"
+                value={inputValues.custom_base_url}
+                onChange={(event) => setInputValues((prev) => ({ ...prev, custom_base_url: event.target.value }))}
+                onKeyDown={(event) => { if (event.key === 'Enter') void handleSaveCustom(); }}
+                placeholder="https://api.example.com/v1"
+                disabled={customBusy}
+                autoComplete="off"
+                spellCheck={false}
+                className="input-base font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label htmlFor="custom-key" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted">
+                API Key (optional)
+              </label>
+              <input
+                id="custom-key"
+                type="password"
+                value={inputValues.custom_api_key}
+                onChange={(event) => setInputValues((prev) => ({ ...prev, custom_api_key: event.target.value }))}
+                onKeyDown={(event) => { if (event.key === 'Enter') void handleSaveCustom(); }}
+                placeholder="sk-..."
+                disabled={customBusy}
+                autoComplete="off"
+                spellCheck={false}
+                className="input-base font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label htmlFor="custom-model" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted">
+                Model name
+              </label>
+              <input
+                id="custom-model"
+                type="text"
+                value={inputValues.custom_model_name}
+                onChange={(event) => setInputValues((prev) => ({ ...prev, custom_model_name: event.target.value }))}
+                onKeyDown={(event) => { if (event.key === 'Enter') void handleSaveCustom(); }}
+                placeholder="gpt-4o-mini"
+                disabled={customBusy}
+                autoComplete="off"
+                spellCheck={false}
+                className="input-base font-mono text-xs"
+              />
+            </div>
+          </div>
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={() => void handleSaveCustom()}
+              disabled={customBusy || !inputValues.custom_base_url.trim()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-primary to-accent px-3 text-xs font-semibold text-white shadow shadow-primary/25 transition-all hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {customBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              Save Custom Provider
+            </button>
+          </div>
+        </div>
+      </section>
       <section className="rounded-xl border border-borderc bg-surface p-6" aria-labelledby="budget-heading">
         <div className="flex items-center gap-2">
           <Wallet className="h-4 w-4 text-accent" />
