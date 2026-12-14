@@ -2,6 +2,12 @@ import { BaseAgent } from './base_agent.js';
 import type { TaskAssignmentPayload } from '../protocol.js';
 import { lintGdScript } from './qa_agent.js';
 
+const CODER_SYSTEM_PROMPT = [
+  'You are an expert Godot 4 GDScript programmer.',
+  'Write clean, valid Godot 4.x GDScript (.gd) with tab indentation.',
+  'Output only the GDScript code (no markdown fences or prose).',
+].join(' ');
+
 export class CoderAgent extends BaseAgent {
   readonly role = 'coder';
 
@@ -12,10 +18,40 @@ export class CoderAgent extends BaseAgent {
     return this.performGenerationTask(payload);
   }
 
+  private async tryLlmGdScript(prompt: string): Promise<string | null> {
+    if (!this.llmClient) return null;
+    try {
+      const raw = await this.llmClient.complete(
+        [
+          { role: 'system', content: CODER_SYSTEM_PROMPT },
+          { role: 'user', content: prompt },
+        ],
+        { temperature: 0.2 },
+      );
+      const cleaned = stripCodeFence(raw);
+      if (!cleaned || lintGdScript(cleaned).length > 0) return null;
+      return cleaned;
+    } catch {
+      return null;
+    }
+  }
+
   private async performGenerationTask(payload: TaskAssignmentPayload): Promise<string[]> {
     const text = payload.description.toLowerCase();
     const artifacts: string[] = [];
     const contextHeader = buildContextHeader(payload);
+
+    if (this.llmClient) {
+      const targetFiles = extractGdPaths(payload.description);
+      const primaryPath = targetFiles[0] ?? 'scripts/player.gd';
+      const generated = await this.tryLlmGdScript(
+        `Task: ${payload.description}\nModule: ${payload.module}\nTarget file: ${primaryPath}\nExpected deliverables: ${payload.expected_deliverables.join(', ')}${contextHeader ? `\nContext:\n${contextHeader}` : ''}`,
+      );
+      if (generated) {
+        await this.runToolOk('fs_write_file', { path: primaryPath, content: generated });
+        return [primaryPath];
+      }
+    }
 
     if (/player|movement|platformer|character|rpg|shooter/.test(text)) {
       const withCoins = /coin|collect|pickup|star/.test(text);
@@ -57,13 +93,26 @@ export class CoderAgent extends BaseAgent {
     for (const file of files) {
       const read = await this.runTool('fs_read_file', { path: file });
       const content = read.ok ? extractOutputText(read.output) : null;
-      if (content === null || lintGdScript(content).length > 0) {
-        await this.runToolOk('fs_write_file', { path: file, content: stubScript() });
+      const lintErrors = content === null ? ['file missing'] : lintGdScript(content);
+      if (lintErrors.length > 0) {
+        let fixed: string | null = null;
+        if (this.llmClient) {
+          fixed = await this.tryLlmGdScript(
+            `Fix the following GDScript file (${file}).\nIssues: ${lintErrors.join('; ')}\nTask description: ${payload.description}\n\nCurrent content:\n${content ?? '(empty)'}`,
+          );
+        }
+        await this.runToolOk('fs_write_file', { path: file, content: fixed ?? stubScript() });
         artifacts.push(file);
       }
     }
     return artifacts;
   }
+}
+
+function stripCodeFence(raw: string): string {
+  const trimmed = raw.trim();
+  const match = /^```(?:gdscript|gd)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed);
+  return (match ? match[1] : trimmed).trim();
 }
 
 export function extractGdPaths(description: string): string[] {

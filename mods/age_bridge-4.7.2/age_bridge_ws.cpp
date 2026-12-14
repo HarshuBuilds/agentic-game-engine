@@ -734,6 +734,10 @@ Variant AGEBridgeServer::_execute_rpc(const String &p_method, const Variant &p_p
 		}
 		parent->add_child(child);
 		child->set_name(name);
+		Node *owner = st->get_edited_scene_root() ? st->get_edited_scene_root() : (parent->get_owner() ? parent->get_owner() : parent);
+		if (owner && owner != child) {
+			child->set_owner(owner);
+		}
 
 		Dictionary result;
 		result["path"] = String(child->get_path());
@@ -756,7 +760,27 @@ Variant AGEBridgeServer::_execute_rpc(const String &p_method, const Variant &p_p
 	if (p_method == "Node.SetProperty") {
 		String path = params.get("path", "");
 		String property = params.get("property", "");
-		Variant value = params.get("value", Variant());
+		Variant raw_value = params.get("value", Variant());
+		Variant value = raw_value;
+		if (raw_value.get_type() == Variant::DICTIONARY) {
+			Dictionary d = raw_value;
+			if (d.has("__t")) {
+				String t = d["__t"];
+				if (t == "Vector2") {
+					value = Vector2(d.get("x", 0.0), d.get("y", 0.0));
+				} else if (t == "Vector3") {
+					value = Vector3(d.get("x", 0.0), d.get("y", 0.0), d.get("z", 0.0));
+				} else if (t == "Vector4") {
+					value = Vector4(d.get("x", 0.0), d.get("y", 0.0), d.get("z", 0.0), d.get("w", 0.0));
+				} else if (t == "Color") {
+					value = Color(d.get("r", 0.0), d.get("g", 0.0), d.get("b", 0.0), d.get("a", 1.0));
+				} else if (t == "Rect2") {
+					value = Rect2(d.get("x", 0.0), d.get("y", 0.0), d.get("w", 0.0), d.get("h", 0.0));
+				} else if (t == "Quaternion") {
+					value = Quaternion(d.get("x", 0.0), d.get("y", 0.0), d.get("z", 0.0), d.get("w", 1.0));
+				}
+			}
+		}
 		if (path.is_empty() || property.is_empty()) return Dictionary();
 		SceneTree *st = SceneTree::get_singleton();
 		if (!st) return Dictionary();

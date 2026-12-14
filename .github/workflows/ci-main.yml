@@ -16,6 +16,8 @@ jobs:
         working-directory: core_platform
       - run: npx tsc -p tsconfig.json --noEmit
         working-directory: core_platform
+      - run: npx tsc -p ui/tsconfig.json --noEmit
+        working-directory: core_platform
       - run: npm run ui:build
         working-directory: core_platform
       - run: npx vitest run
