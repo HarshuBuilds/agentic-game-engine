@@ -9,7 +9,7 @@ interface NewProjectModalProps {
   onCreated: (project: ProjectRecord) => void;
 }
 
-const ENGINE_VERSIONS = ['4.3', '4.2'];
+const ENGINE_VERSIONS = ['4.7', '4.3'];
 
 export default function NewProjectModal({
   initialTemplateId,
@@ -24,7 +24,7 @@ export default function NewProjectModal({
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
   const [templateId, setTemplateId] = useState(initialTemplateId ?? '');
-  const [engineVersion, setEngineVersion] = useState('4.3');
+  const [engineVersion, setEngineVersion] = useState('4.7');
   const [description, setDescription] = useState('');
 
   const nameInputRef = useRef<HTMLInputElement>(null);

@@ -50,3 +50,11 @@ Thumbs.db
 # Logs & screenshots artifacts (dev evidence kept in docs/dev/)
 logs/
 *.log
+
+# Local fork/build trees (large, independently versioned)
+mods/godot/
+mods/opencode/
+
+# Tool/session scratch state
+.agentic_tools.json
+session-ses*.md

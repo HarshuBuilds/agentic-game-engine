@@ -130,7 +130,7 @@ export class DesktopServer {
           const templates =
             this.dependencies.templates ?? TemplateManager;
           templates.scaffoldTemplate(templateId, projectPath, name);
-          const engineVersion = typeof body.engineVersion === 'string' && body.engineVersion ? body.engineVersion : '4.3';
+          const engineVersion = typeof body.engineVersion === 'string' && body.engineVersion ? body.engineVersion : '4.7';
           const description = typeof body.description === 'string' ? body.description : null;
           const project: ProjectRow = this.dependencies.projects.createProject({
             name,

@@ -47,7 +47,7 @@ describe('TemplateManager.scaffoldTemplate', () => {
     expect(godot).toContain('config_version=5');
     expect(godot).toContain('config/name="Rocket Runner"');
     expect(godot).toContain('run/main_scene="res://scenes/main.tscn"');
-    expect(godot).toContain('config/features=PackedStringArray("4.3","GL Compatibility")');
+    expect(godot).toContain('config/features=PackedStringArray("4.7","GL Compatibility")');
 
     const scene = fs.readFileSync(path.join(dir, 'scenes', 'main.tscn'), 'utf8');
     expect(scene).toContain('CharacterBody2D');
@@ -65,7 +65,7 @@ describe('TemplateManager.scaffoldTemplate', () => {
       version: 1,
       project_name: 'Rocket Runner',
       template_id: 'platformer_2d',
-      engine_target: '4.3',
+      engine_target: '4.7',
     });
     expect(typeof manifest.created_at).toBe('string');
   });

@@ -4,8 +4,11 @@ import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { z } from 'zod';
-import type { ITool, ToolContext, ToolResult } from '../types.js';
+import type { ITool, ToolCategory, RiskLevel, ToolContext, ToolResult } from '../types.js';
 import { PolicyEngine } from '../sandbox/policy.js';
+import { magicType, sha256Hex } from '../../assets/downloader.js';
+import { CustomToolStore, specToTool } from './custom_tool_store.js';
+import { getToolRegistry } from '../tool_registry.js';
 
 /* ----------------------------- small encoders ----------------------------- */
 
@@ -515,8 +518,150 @@ ${concept}
     },
   };
 
+  const webSearch: ITool = {
+    tool_id: 'web_search',
+    name: 'Web Search',
+    description: 'Searches the web (DuckDuckGo lite) and returns top result titles and URLs.',
+    category: 'communication',
+    risk_level: 'LOW',
+    inputs: { type: 'object', properties: { query: { type: 'string' }, n: { type: 'number' } }, required: ['query'] },
+    zodSchema: z.object({ query: z.string().min(2), n: z.number().int().min(1).max(10).default(5) }),
+    outputs: { type: 'object', properties: { results: { type: 'array' } } },
+    execution_timeout_ms: 30_000,
+    async execute(inputs, _ctx): Promise<ToolResult> {
+      const { query, n } = inputs as { query: string; n: number };
+      try {
+        const url = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 25000);
+        const r = await fetch(url, { signal: ctrl.signal, headers: { 'user-agent': 'Mozilla/5.0' } });
+        clearTimeout(timer);
+        const html = await r.text();
+        // Parse results from the lite HTML layout.
+        const results: Array<{ title: string; url: string }> = [];
+        const linkRe = /<a[^>]+class="result-link"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+        let m: RegExpExecArray | null;
+        while ((m = linkRe.exec(html)) && results.length < n) {
+          const title = m[2].replace(/<[^>]+>/g, '').trim();
+          if (title) results.push({ title, url: m[1] });
+        }
+        if (results.length === 0) {
+          // Fallback: pull any external links.
+          const anyLink = /<a[^>]+href="(http[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+          while ((m = anyLink.exec(html)) && results.length < n) {
+            const title = m[2].replace(/<[^>]+>/g, '').trim();
+            if (title && !m[1].includes('duckduckgo.com')) results.push({ title, url: m[1] });
+          }
+        }
+        return { ok: true, output: { query, results } };
+      } catch (err) {
+        return fail(`web search failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  };
+
+const assetDownloadUrl: ITool = {
+    tool_id: 'asset_download_url',
+    name: 'Download Asset from URL',
+    description: 'Downloads an asset (image/audio/model) from a web URL, validates it by magic bytes, and saves it into assets/external for use in the game.',
+    category: 'game_engine',
+    risk_level: 'MEDIUM',
+    inputs: {
+      type: 'object',
+      properties: {
+        url: { type: 'string' },
+        name: { type: 'string', description: 'Output file name (without extension unless you want to keep it)' },
+      },
+      required: ['url'],
+    },
+    zodSchema: z.object({ url: z.string().url(), name: z.string().min(1).default('downloaded') }),
+    outputs: { type: 'object', properties: { path: { type: 'string' }, type: { type: 'string' }, bytes: { type: 'number' } } },
+    execution_timeout_ms: 60_000,
+    async execute(inputs, ctx: ToolContext): Promise<ToolResult> {
+      const { url, name } = inputs as { url: string; name: string };
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 55000);
+        const r = await fetch(url, { signal: ctrl.signal, redirect: 'follow' });
+        clearTimeout(timer);
+        if (!r.ok) return fail(`download failed: HTTP ${r.status}`);
+        const buf = Buffer.from(await r.arrayBuffer());
+        const kind = magicType(buf);
+        const ALLOWED = new Set(['png', 'jpeg', 'gif', 'wav', 'ogg', 'glb']);
+        if (!ALLOWED.has(kind)) return fail(`unrecognized/unsupported content type '${kind}' (allowed: ${[...ALLOWED].join(', ')}) — refusing to save`);
+        const safeName = name.replace(/[^a-zA-Z0-9_-]/g, '_');
+        const safeKind = kind === 'jpeg' ? 'jpg' : kind;
+        const outPath = `assets/external/${safeName}.${safeKind}`;
+        const { abs, within } = resolveScoped(ctx, outPath);
+        if (!within) return fail('path escapes workspace');
+        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.writeFileSync(abs, buf);
+        // small provenance + meta record
+        const meta = { source_url: url, sha256: sha256Hex(buf), size: buf.length, downloaded_at: new Date().toISOString() };
+        fs.writeFileSync(path.join(path.dirname(abs), `${safeName}.meta.json`), JSON.stringify(meta, null, 2));
+        return { ok: true, output: { path: outPath, type: kind, bytes: buf.length } };
+      } catch (err) {
+        return fail(`asset download failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  };
+
+const customToolRegister: ITool = {
+    tool_id: 'custom_tool_register',
+    name: 'Register Custom Tool/Skill',
+    description: 'Registers a new reusable tool/skill at runtime and persists it (usable anytime after restart). Provide a JS function body: (inputs, ctx) => ({ ok: true, output: X }) or throw/-return { ok:false, error:{message} }.',
+    category: 'system',
+    risk_level: 'HIGH',
+    requires_approval: true,
+    inputs: {
+      type: 'object',
+      properties: {
+        tool_id: { type: 'string', description: 'Lowercase id, e.g. my_cool_tool' },
+        name: { type: 'string' },
+        description: { type: 'string' },
+        category: { type: 'string', enum: ['filesystem', 'game_engine', 'code', 'communication', 'system'] },
+        risk_level: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] },
+        fn: { type: 'string', description: 'JS body evaluated at call time' },
+      },
+      required: ['tool_id', 'description', 'fn'],
+    },
+    zodSchema: z.object({
+      tool_id: z.string().regex(/^[a-z0-9_]{1,64}$/),
+      name: z.string().optional(),
+      description: z.string().min(1),
+      category: z.enum(['filesystem', 'game_engine', 'code', 'communication', 'system']).optional(),
+      risk_level: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
+      fn: z.string().min(1),
+    }),
+    outputs: { type: 'object', properties: { tool_id: { type: 'string' }, persisted: { type: 'boolean' }, total_tools: { type: 'number' } } },
+    execution_timeout_ms: 10_000,
+    async execute(inputs, ctx: ToolContext): Promise<ToolResult> {
+      const spec = {
+        tool_id: (inputs as { tool_id: string }).tool_id,
+        name: (inputs as { name?: string }).name,
+        description: (inputs as { description: string }).description,
+        category: (inputs as { category?: ToolCategory }).category,
+        risk_level: (inputs as { risk_level?: RiskLevel }).risk_level,
+        fn: (inputs as { fn: string }).fn,
+      };
+      try {
+        const registry = getToolRegistry();
+        const newTool = specToTool(spec);
+        if (registry.get(newTool.tool_id)) registry.unregister(newTool.tool_id);
+        registry.register(newTool);
+        const store = new CustomToolStore(ctx.workspace_root || process.cwd());
+        store.add(spec);
+        return { ok: true, output: { tool_id: newTool.tool_id, persisted: true, total_tools: registry.list().length } };
+      } catch (err) {
+        return fail(err instanceof Error ? err.message : String(err));
+      }
+    },
+  };
+
   return [
     webFetchUrl,
+    webSearch,
+    assetDownloadUrl,
     commandRun,
     scriptSyntaxCheck,
     todoScan,
@@ -528,5 +673,6 @@ ${concept}
     npcArchetype,
     assetList,
     assetPlaceholder,
+    customToolRegister,
   ];
 }

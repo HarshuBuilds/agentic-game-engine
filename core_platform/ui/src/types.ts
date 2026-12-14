@@ -27,9 +27,83 @@ export type ViewId =
   | 'projects'
   | 'templates'
   | 'agents'
+  | 'engine'
   | 'learn'
   | 'settings'
   | 'security';
+
+/* ----------------------------- Godot bridge ----------------------------- */
+
+export interface GodotEngineInfo {
+  name: string;
+  version: string;
+  is_agentic_build: boolean;
+  bridge_version: string;
+  bridge_port: number;
+}
+
+export interface GodotFrameSample {
+  t: number;
+  fps: number;
+}
+
+export interface GodotStatus {
+  attached: boolean;
+  project: string | null;
+  port: number;
+  pid: number | null;
+  uptime_ms: number;
+  process_status: string;
+  latest_frame: { fps: number; frame: number } | null;
+  fps_history: GodotFrameSample[];
+  log_count: number;
+  last_error: string | null;
+  engine_info: GodotEngineInfo | null;
+}
+
+export interface GodotLogEntry {
+  level: 'error' | 'warning' | 'info';
+  message: string;
+  timestamp: number;
+  source: string;
+}
+
+export interface GodotLogsResult {
+  events: GodotLogEntry[];
+}
+
+export interface GodotTreeNode {
+  path: string;
+  name: string;
+  class: string;
+  children: GodotTreeNode[];
+}
+
+export interface GodotTreeResult {
+  scene_path?: string;
+  root: GodotTreeNode | null;
+}
+
+/* ----------------------------- OpenCode daemon ----------------------------- */
+
+export interface OpenCodeStatus {
+  installed: boolean;
+  bin_path: string | null;
+  running: boolean;
+  healthy: boolean;
+  port: number;
+  pid: number | null;
+  uptime_ms: number;
+  logs: string[];
+  restarts: number;
+  hint: string | null;
+}
+
+export interface OpenCodeRunResult {
+  ok: boolean;
+  output: string;
+  exit_code: number | null;
+}
 
 /* ----------------------------- LLM providers ----------------------------- */
 

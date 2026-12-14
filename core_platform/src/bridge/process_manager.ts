@@ -184,7 +184,7 @@ export class GodotProcess {
   }
 }
 
-export type LaunchMode = 'headless_editor' | 'headless_game' | 'windowed_game';
+export type LaunchMode = 'headless_editor' | 'windowed_editor' | 'headless_game' | 'windowed_game';
 
 export interface LauncherOptions {
   searchDirs?: string[];
@@ -230,6 +230,10 @@ export class ProcessLauncher {
       case 'headless_editor':
         base = ['--headless', '--editor', '--path', projectPath];
         break;
+      case 'windowed_editor':
+        // Full Godot editor UI: devs work normally, the bridge is still live.
+        base = ['--editor', '--path', projectPath];
+        break;
       case 'headless_game':
         base = ['--headless', '--path', projectPath];
         break;
@@ -272,6 +276,7 @@ export class ProcessLauncher {
     const score = (p: string): number => {
       const lower = path.basename(p).toLowerCase();
       let s = 0;
+      if (lower.includes('godotage')) s += 100; // Agentic-modified build wins over vanilla
       if (lower.includes('_console')) s += 10;
       if (lower.includes('server')) s += 20;
       if (lower.includes('debug')) s += 5;
@@ -283,17 +288,31 @@ export class ProcessLauncher {
   private _bundledCandidates(): string[] {
     if (this.options.bundledCandidates !== undefined) return this.options.bundledCandidates;
     const out: string[] = [];
+    // AGENTIC_ENGINE_MOD — prefer the Agentic-modified Godot binary (age_bridge)
+    // in every bundled location; the vanilla 4.3 binary stays as fallback.
     // Packaged Electron: process.resourcesPath/godot/
     const packaged = (process as unknown as { resourcesPath?: string }).resourcesPath;
-    if (packaged) out.push(path.join(packaged, 'godot', 'Godot_v4.3-stable_win64.exe'));
+    if (packaged) {
+      out.push(path.join(packaged, 'godot', 'GodotAGE_v4.7.2_win64.exe'));
+      out.push(path.join(packaged, 'godot', 'GodotAGE_v4.3.1_win64.exe'));
+      out.push(path.join(packaged, 'godot', 'Godot_v4.3-stable_win64.exe'));
+    }
     // Dev layout: core_platform/resources/godot/ relative to this file (dist/src/bridge)
     try {
       const here = path.dirname(fileURLToPath(import.meta.url));
+      out.push(path.join(here, '../../../resources/godot/GodotAGE_v4.7.2_win64.exe'));
+      out.push(path.join(here, '../../../resources/godot/GodotAGE_v4.3.1_win64.exe'));
       out.push(path.join(here, '../../../resources/godot/Godot_v4.3-stable_win64.exe'));
+      out.push(path.join(here, '../../../../core_platform/resources/godot/GodotAGE_v4.7.2_win64.exe'));
+      out.push(path.join(here, '../../../../core_platform/resources/godot/GodotAGE_v4.3.1_win64.exe'));
       out.push(path.join(here, '../../../../core_platform/resources/godot/Godot_v4.3-stable_win64.exe'));
     } catch { /* ignore */ }
     // Fallback: cwd-relative
+    out.push(path.resolve('core_platform/resources/godot/GodotAGE_v4.7.2_win64.exe'));
+    out.push(path.resolve('core_platform/resources/godot/GodotAGE_v4.3.1_win64.exe'));
     out.push(path.resolve('core_platform/resources/godot/Godot_v4.3-stable_win64.exe'));
+    out.push(path.resolve('resources/godot/GodotAGE_v4.7.2_win64.exe'));
+    out.push(path.resolve('resources/godot/GodotAGE_v4.3.1_win64.exe'));
     out.push(path.resolve('resources/godot/Godot_v4.3-stable_win64.exe'));
     return out;
   }

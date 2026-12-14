@@ -14,6 +14,11 @@ function num(intent: Intent, key: string, fallback: number): number {
   return parseFloat(hit.split('=')[1]) || fallback;
 }
 
+const EMPTY_SCENE = `[gd_scene format=3]
+
+[node name="Main" type="Node2D"]
+`;
+
 export function playerGd(intent: Intent): string {
   const speed = num(intent, 'speed', 300);
   const jump = num(intent, 'jump_velocity', -400);
@@ -122,6 +127,7 @@ export class CodeGenAgent {
   async implementTask(task: ImplementationTask, intent: Intent, projectRoot: string): Promise<WriteResult> {
     const target = path.join(projectRoot, task.target_file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
+    const ext = path.extname(task.target_file).toLowerCase();
     let content: string;
     switch (path.basename(task.target_file)) {
       case 'player.gd':
@@ -143,7 +149,20 @@ export class CodeGenAgent {
         content = this.patchProjectGodot(projectRoot);
         break;
       default:
-        content = svgFor(task.target_file);
+        if (ext === '.svg') {
+          content = svgFor(task.target_file);
+        } else if (ext === '.tscn') {
+          // Codegen has no scene editor yet: a placeholder would corrupt the
+          // scaffolded scene, so keep the existing scene and only seed a
+          // minimal valid one when the target does not exist.
+          if (fs.existsSync(target) && fs.statSync(target).size > 0) {
+            return { file: task.target_file, bytes: 0 };
+          }
+          content = EMPTY_SCENE;
+        } else {
+          // Unknown target types would be corrupted by any placeholder.
+          return { file: task.target_file, bytes: 0 };
+        }
     }
     if (target.endsWith('.gd')) lintGd(content, task.target_file);
     fs.writeFileSync(target, content, 'utf8');

@@ -56,7 +56,7 @@ describe('DesktopServer REST API', () => {
     const projectId = String(created.project.project_id);
     expect(projectId).toBeTruthy();
     expect(created.project.template_used).toBe('platformer_2d');
-    expect(created.project.engine_version).toBe('4.3');
+    expect(created.project.engine_version).toBe('4.7');
     expect(fs.existsSync(path.join(tmpDir, 'flow-project', 'project.age'))).toBe(true);
 
     const listRes = await fetch(`${baseUrl}/api/projects`);

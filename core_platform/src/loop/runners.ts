@@ -66,7 +66,11 @@ export class GodotBuildRunner implements BuildRunner {
       shell: false,
     });
     const logs = `${res.stdout ?? ''}${res.stderr ?? ''}`;
-    const errors = (logs.match(/SCRIPT ERROR|ERROR/g) ?? []).length;
+    // Count only project-level failures. The headless editor emits benign
+    // internal ERROR lines on shutdown (no edited scene open, thread teardown)
+    // that must not fail an otherwise clean --import.
+    const errors =
+      (logs.match(/SCRIPT ERROR/g) ?? []).length + (logs.match(/Parse Error/g) ?? []).length;
     const warnings = (logs.match(/WARNING/g) ?? []).length;
     return { success: res.status === 0 && errors === 0, logs, warnings, errors, duration_ms: Date.now() - start };
   }

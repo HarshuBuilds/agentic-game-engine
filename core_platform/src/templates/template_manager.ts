@@ -32,7 +32,7 @@ config_version=5
 
 config/name="__AGE_PROJECT_NAME__"
 run/main_scene="res://scenes/main.tscn"
-config/features=PackedStringArray("4.3","GL Compatibility")
+config/features=PackedStringArray("4.7","GL Compatibility")
 
 [rendering]
 
@@ -325,7 +325,7 @@ export class TemplateManager {
       project_name: sanitizedName,
       template_id: templateId,
       created_at: new Date().toISOString(),
-      engine_target: '4.3',
+      engine_target: '4.7',
     };
     fs.writeFileSync(path.join(targetDir, 'project.age'), JSON.stringify(manifest, null, 2), 'utf8');
     return manifest;

@@ -24,11 +24,18 @@ import {
   CodeGenAgent,
   SimulatedBuildRunner,
   HeadlessSimGameRunner,
+  GodotBuildRunner,
+  HeadlessGodotRunner,
   DebuggerAgent,
   QualityGateValidator,
 } from '../loop/all.js';
+import { ProcessLauncher } from '../bridge/process_manager.js';
 import { loadPolicy, reviewAction } from '../security/autonomy_policy.js';
 import { PrivacyControllerTelemetry } from './telemetry_service.js';
+import { registerGodotRoutes } from './godot_routes.js';
+import { registerMcpRoutes } from './mcp_routes.js';
+import { GodotBridgeManager } from '../bridge/godot_manager.js';
+import { registerOpenCodeRoutes } from '../opencode/daemon.js';
 
 export interface PlatformContext {
   db: EngineDatabase;
@@ -57,7 +64,10 @@ function cors(req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
-export function registerApiExtensions(app: Express, ctx: PlatformContext): Map<string, JobRecord> {
+export function registerApiExtensions(
+  app: Express,
+  ctx: PlatformContext & { port?: () => number },
+): Map<string, JobRecord> {
   app.use(cors);
 
   const vault = new OSSecretsVault(ctx.dataDir);
@@ -104,6 +114,16 @@ export function registerApiExtensions(app: Express, ctx: PlatformContext): Map<s
     const all = ctx.projects.getAllProjects();
     const hit = all.find((p) => p.project_id === id);
     return hit ? { path: hit.path } : null;
+  };
+
+  // AGENTIC_ENGINE_MOD — bundled AGE Godot binary (age_bridge), or null when
+  // nothing resolvable is present so callers can fall back to simulated runs.
+  const resolveGodotBin = (): string | null => {
+    try {
+      return new ProcessLauncher().resolveExecutable();
+    } catch {
+      return null;
+    }
   };
 
   app.get('/api/llm/models', async (_req, res) => {
@@ -271,13 +291,16 @@ export function registerApiExtensions(app: Express, ctx: PlatformContext): Map<s
       res.status(400).json({ error: 'project_id and prompt required' });
       return;
     }
+    // AGENTIC_ENGINE_MOD — real runners hit the bundled AGE Godot binary when
+    // it can be resolved; simulated runners keep the loop usable without it.
+    const godotBin = resolveGodotBin();
     const loop = new AutonomousLoop(
       {
-        intentParser: new IntentParser(),
+        intentParser: new IntentParser(llmClientAdapter),
         planner: new Planner(),
         codegen: new CodeGenAgent(),
-        buildRunner: new SimulatedBuildRunner(),
-        gameRunner: new HeadlessSimGameRunner(),
+        buildRunner: godotBin ? new GodotBuildRunner(godotBin) : new SimulatedBuildRunner(),
+        gameRunner: godotBin ? new HeadlessGodotRunner(godotBin) : new HeadlessSimGameRunner(),
         debuggerAgent: new DebuggerAgent(),
         qualityGate: new QualityGateValidator(),
       },
@@ -328,6 +351,21 @@ export function registerApiExtensions(app: Express, ctx: PlatformContext): Map<s
 
   app.get('/api/security/audit', (_req, res) => {
     res.json({ entries: telemetry.readAudit(50) });
+  });
+
+  // One shared bridge manager: HTTP godot routes and the MCP endpoint attach to
+  // the same engine instance.
+  const sharedGodotManager = new GodotBridgeManager();
+  registerGodotRoutes(app, { ...ctx, manager: sharedGodotManager });
+  registerMcpRoutes(app, () => sharedGodotManager);
+  registerOpenCodeRoutes(app, {
+    // Resolved at daemon-spawn time (after listen); the orchestrator supplies
+    // the lazy port getter because Express has no address() before listen.
+    mcpUrl: () => {
+      const port = ctx.port?.();
+      if (!port || port <= 0) return null;
+      return `http://127.0.0.1:${port}/mcp`;
+    },
   });
 
   return jobs;

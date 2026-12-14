@@ -1,5 +1,9 @@
-import { BookOpen, Bot, FolderKanban, Hexagon, LayoutTemplate, Settings, ShieldCheck } from 'lucide-react';
-import type { ViewId } from '../../types';
+import { BookOpen, Bot, Cpu, FolderKanban, Hexagon, LayoutTemplate, Settings, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { DesktopApi } from '../../api/desktop_api';
+import type { GodotStatus, ViewId } from '../../types';
+
+const api = new DesktopApi();
 
 interface SidebarProps {
   active: ViewId;
@@ -10,12 +14,30 @@ const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof FolderKanban }>
   { id: 'projects', label: 'Projects', icon: FolderKanban },
   { id: 'templates', label: 'Templates', icon: LayoutTemplate },
   { id: 'agents', label: 'Agent Console', icon: Bot },
+  { id: 'engine', label: 'Engine Live', icon: Cpu },
   { id: 'learn', label: 'Learn & Docs', icon: BookOpen },
   { id: 'settings', label: 'Settings', icon: Settings },
   { id: 'security', label: 'Security', icon: ShieldCheck },
 ];
 
 export default function Sidebar({ active, onNavigate }: SidebarProps) {
+  const [godotStatus, setGodotStatus] = useState<GodotStatus | null>(null);
+
+  useEffect(() => {
+    const poll = async () => {
+      try {
+        const s = await api.getGodotStatus();
+        setGodotStatus(s);
+      } catch { /* ignore */ }
+    };
+    poll();
+    const i = setInterval(poll, 10000);
+    return () => clearInterval(i);
+  }, []);
+
+  const isAgentic = godotStatus?.engine_info?.is_agentic_build ?? false;
+  const attached = godotStatus?.attached ?? false;
+
   return (
     <aside className="flex w-64 shrink-0 flex-col border-r border-borderc bg-surface/60">
       <div className="flex items-center gap-3 px-5 pb-5 pt-6">
@@ -61,12 +83,16 @@ export default function Sidebar({ active, onNavigate }: SidebarProps) {
         <div className="rounded-xl border border-borderc bg-bg/60 p-3.5">
           <div className="flex items-center gap-2">
             <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+              <span className={`absolute inline-flex h-full w-full rounded-full ${attached ? 'bg-emerald-400 opacity-60 animate-ping' : 'bg-muted opacity-40'}`} />
+              <span className={`relative inline-flex h-2 w-2 rounded-full ${attached ? (isAgentic ? 'bg-emerald-400' : 'bg-amber-400') : 'bg-muted'}`} />
             </span>
-            <p className="text-xs font-medium text-text">Godot 4.3 Runtime</p>
+            <p className="text-xs font-medium text-text">
+              {godotStatus?.engine_info ? `${godotStatus.engine_info.name} ${godotStatus.engine_info.version}` : 'GodotAGE 4.7.2 Runtime'}
+            </p>
           </div>
-          <p className="mt-1 pl-4 text-[11px] text-muted">Ready</p>
+          <p className="mt-1 pl-4 text-[11px] text-muted">
+            {attached ? (isAgentic ? 'Agentic build — bridge active' : 'Bridge active') : 'Ready'}
+          </p>
         </div>
       </div>
     </aside>

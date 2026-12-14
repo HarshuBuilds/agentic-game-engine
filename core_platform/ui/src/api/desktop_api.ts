@@ -1,11 +1,16 @@
 import type {
   AuditEntry,
+  GodotLogsResult,
+  GodotStatus,
+  GodotTreeResult,
   JobRecord,
   LlmBudgets,
   LlmGeneratePayload,
   LlmGenerationResult,
   LlmModelInfo,
   LlmUsageResponse,
+  OpenCodeRunResult,
+  OpenCodeStatus,
   Preferences,
   ProjectRecord,
   SearchHit,
@@ -276,6 +281,62 @@ export class DesktopApi {
 
   getAuditLog(): Promise<{ entries: AuditEntry[] }> {
     return this.request('/api/security/audit');
+  }
+
+  /* -------------------------------- Godot bridge -------------------------------- */
+
+  getGodotStatus(): Promise<GodotStatus> {
+    return this.request('/api/godot/status');
+  }
+
+  attachGodot(payload: { project_id?: string; project_path?: string; mode?: string }): Promise<{ ok: boolean; error?: string }> {
+    return this.request('/api/godot/attach', { method: 'POST', body: payload });
+  }
+
+  detachGodot(): Promise<{ ok: boolean }> {
+    return this.request('/api/godot/detach', { method: 'POST' });
+  }
+
+  getGodotLogs(): Promise<GodotLogsResult> {
+    return this.request('/api/godot/logs');
+  }
+
+  getGodotTree(): Promise<GodotTreeResult> {
+    return this.request('/api/godot/tree');
+  }
+
+  godotNodeAdd(payload: { parent: string; type: string; name: string }): Promise<{ path: string }> {
+    return this.request('/api/godot/node/add', { method: 'POST', body: payload });
+  }
+
+  godotNodeRemove(payload: { path: string }): Promise<{ ok: boolean }> {
+    return this.request('/api/godot/node/remove', { method: 'POST', body: payload });
+  }
+
+  godotNodeProperty(payload: { path: string; property: string; value: unknown }): Promise<{ ok: boolean }> {
+    return this.request('/api/godot/node/property', { method: 'POST', body: payload });
+  }
+
+  godotNodeCall(payload: { path: string; method: string; args: unknown[] }): Promise<{ result: unknown }> {
+    return this.request('/api/godot/node/call', { method: 'POST', body: payload });
+  }
+
+  /* -------------------------------- OpenCode daemon -------------------------------- */
+
+  getOpenCodeStatus(): Promise<OpenCodeStatus> {
+    return this.request('/api/opencode/status');
+  }
+
+  startOpenCode(): Promise<{ ok: boolean; pid?: number | null; error?: string }> {
+    return this.request('/api/opencode/start', { method: 'POST' });
+  }
+
+  stopOpenCode(): Promise<{ ok: boolean }> {
+    return this.request('/api/opencode/stop', { method: 'POST' });
+  }
+
+  runOpenCode(payload: { prompt: string }): Promise<OpenCodeRunResult> {
+    return this.request('/api/opencode/run', { method: 'POST', body: payload });
   }
 }
 

@@ -57,6 +57,14 @@ export class GodotSceneAPI {
     return this.call<void>('Scene.Open', { path });
   }
 
+  /**
+   * Raw passthrough for bridge RPC methods that have no dedicated wrapper
+   * (e.g. `Engine.Info` exposed by the Agentic-modified Godot build).
+   */
+  callRaw(method: string, params?: unknown, timeoutMs?: number): Promise<unknown> {
+    return this.transport.request(method, params, timeoutMs);
+  }
+
   saveScene(path?: string): Promise<void> {
     return this.call<void>('Scene.Save', path !== undefined ? { path } : {});
   }

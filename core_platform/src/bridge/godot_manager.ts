@@ -59,7 +59,9 @@ export class GodotBridgeManager extends EventEmitter {
     this.port = options.port ?? 9743;
     this.token = options.token ?? randomUUID();
     this.launcher = options.launcher ?? new ProcessLauncher();
-    this.waitTimeoutMs = options.waitTimeoutMs ?? 15000;
+    // First attach on a fresh project runs Godot's import step (10-30s+)
+    // before the bridge socket exists, so keep a generous deadline.
+    this.waitTimeoutMs = options.waitTimeoutMs ?? 45000;
     this.retryDelayMs = options.retryDelayMs ?? 400;
     this.clientFactory =
       options.clientFactory ??

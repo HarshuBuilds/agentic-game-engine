@@ -29,9 +29,10 @@ export class TelemetryAggregator {
       }
       if (/ERROR/.test(line)) {
         issues.push({ kind: 'exception', severity: 'high', message: line.trim(), line: idx + 1 });
-      } else if (/WARNING/.test(line)) {
-        issues.push({ kind: 'warning', severity: 'low', message: line.trim(), line: idx + 1 });
       }
+      // Plain WARNINGs (e.g. the engine's benign "ObjectDB instances leaked at
+      // exit") are intentionally not issues: they are unfixable by the loop
+      // and previously caused endless identical-patch fix cycles.
     });
     const fpsMatches = [...logs.matchAll(/FPS:\s*(\d+(?:\.\d+)?)/gi)];
     const fpsValues = fpsMatches.map((m) => parseFloat(m[1]));

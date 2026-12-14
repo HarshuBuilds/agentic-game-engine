@@ -177,6 +177,9 @@ export class JsonRpcWebSocketClient extends EventEmitter {
     this.isOpen = false;
     if (ws) {
       ws.removeAllListeners();
+      // terminate() on a CONNECTING socket emits 'error'; with all listeners
+      // removed that would crash the process, so keep a no-op handler.
+      ws.on('error', () => {});
       try {
         ws.terminate();
       } catch {
