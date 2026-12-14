@@ -8,6 +8,7 @@ const TRACKED_PROPERTIES: Array[String] = [
 ]
 
 var _token: String = ""
+var _port: int = DEFAULT_PORT
 var _tcp: TCPServer = TCPServer.new()
 var _peers: Dictionary = {}
 var _handlers: Dictionary = {}
@@ -29,12 +30,15 @@ func _ready() -> void:
 		"Editor.GetContext": _h_get_context,
 		"Editor.GetSelection": _h_get_selection,
 		"Input.Inject": _h_input_inject,
+		"Engine.Info": _h_engine_info,
 		"Engine.Shutdown": _h_engine_shutdown,
+		"System.Eval": _h_system_eval,
 	}
 	var port := DEFAULT_PORT
 	var env_port := OS.get_environment("AGE_BRIDGE_PORT")
 	if env_port != "" and env_port.is_valid_int():
 		port = int(env_port)
+	_port = port
 	_token = OS.get_environment("AGE_BRIDGE_TOKEN")
 	var err := _tcp.listen(port, "127.0.0.1")
 	if err != OK:
@@ -457,6 +461,52 @@ func _build_input_event(entry: Dictionary) -> InputEvent:
 			return key_event
 		_:
 			return null
+
+
+func _h_engine_info(_params: Dictionary) -> Dictionary:
+	var ver_info := Engine.get_version_info()
+	var ver_str := str(ver_info.get("string", ""))
+	if ver_str.is_empty():
+		ver_str = "%s.%s.%s" % [
+			str(ver_info.get("major", 4)),
+			str(ver_info.get("minor", 0)),
+			str(ver_info.get("patch", 0)),
+		]
+	var is_agentic := ClassDB.class_exists(&"AGEBridge")
+	return _ok({
+		"name": "Agentic Game Engine" if is_agentic else "Godot Engine",
+		"version": ver_str,
+		"is_agentic_build": is_agentic,
+		"bridge_version": "0.1.0-gdscript",
+		"bridge_port": _port,
+	})
+
+
+func _h_system_eval(params: Dictionary) -> Dictionary:
+	var code := str(params.get("code", ""))
+	if code.is_empty():
+		return _ok({"ok": false, "error": "missing 'code'"})
+	var script := GDScript.new()
+	script.source_code = code
+	var err := script.reload(true)
+	if err != OK:
+		return _ok({"ok": false, "error": "GDScript compile failed (code %d)" % err})
+	var host: Variant = script.new()
+	if host == null or not (host is Object):
+		return _ok({"ok": false, "error": "could not attach eval script to instance"})
+	var obj := host as Object
+	if not obj.has_method(&"_age_eval"):
+		if not (obj is RefCounted):
+			obj.free()
+		return _ok({"ok": false, "error": "_age_eval missing or invalid. Define: func _age_eval(): ... return"})
+	var ret: Variant = obj.call(&"_age_eval")
+	if not (obj is RefCounted):
+		obj.free()
+	return _ok({
+		"ok": true,
+		"result": _variant_to_json(ret),
+		"result_str": str(ret),
+	})
 
 
 func _h_engine_shutdown(_params: Dictionary) -> Dictionary:
