@@ -106,6 +106,40 @@ describe('ProcessLauncher.resolveExecutable', () => {
       expect(message).toContain('No Godot executable found');
     }
   });
+
+  it('prioritizes GodotAGE over vanilla Godot across win32, darwin, and linux', () => {
+    for (const [platform, arch, ageRel, vanillaRel] of [
+      ['win32', 'x64', 'GodotAGE_v4.7.2_win64.exe', 'Godot_v4.3-stable_win64.exe'],
+      ['darwin', 'arm64', path.join('GodotAGE.app', 'Contents', 'MacOS', 'GodotAGE'), path.join('Godot.app', 'Contents', 'MacOS', 'Godot')],
+      ['darwin', 'x64', 'GodotAGE_v4.7.2_macos.x86_64', 'Godot_v4.3-stable_macos.universal'],
+      ['linux', 'x64', 'GodotAGE_v4.7.2_linux.x86_64', 'Godot_v4.3-stable_linux.x86_64'],
+      ['linux', 'arm64', 'GodotAGE_v4.7.2_linux.arm64', 'Godot'],
+    ] as const) {
+      const names = ProcessLauncher.bundledBinaryNames(platform, arch);
+      expect(names.indexOf(ageRel)).toBeGreaterThanOrEqual(0);
+      expect(names.indexOf(vanillaRel)).toBeGreaterThan(names.indexOf(ageRel));
+
+      const resRoot = fs.mkdtempSync(path.join(tmpRoot, `res-${platform}-${arch}-`));
+      const godotDir = path.join(resRoot, 'godot');
+      const vanillaPath = path.join(godotDir, vanillaRel);
+      const agePath = path.join(godotDir, ageRel);
+      fs.mkdirSync(path.dirname(vanillaPath), { recursive: true });
+      fs.mkdirSync(path.dirname(agePath), { recursive: true });
+      fs.writeFileSync(vanillaPath, '');
+
+      const launcher = new ProcessLauncher({
+        env: {},
+        searchDirs: [],
+        platform,
+        arch,
+        resourcesPath: resRoot,
+      });
+      expect(launcher.resolveExecutable()).toBe(path.resolve(vanillaPath));
+
+      fs.writeFileSync(agePath, '');
+      expect(launcher.resolveExecutable()).toBe(path.resolve(agePath));
+    }
+  });
 });
 
 describe('LogScraper.parseLine', () => {
