@@ -1,5 +1,6 @@
 import { spawn, execFile, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Express, Request, Response } from 'express';
@@ -30,6 +31,15 @@ export interface OpenCodeStartResult {
   hint?: string;
 }
 
+export interface OpenCodeDaemonOptions {
+  env?: NodeJS.ProcessEnv;
+  roots?: string[];
+  resourcesPath?: string;
+  fallbackConfigDir?: string;
+  writeFile?: (filePath: string, data: string) => void;
+  pathProbe?: (name: string) => Promise<string | null>;
+}
+
 const OPENCODE_PORT = 7431;
 const LOG_LIMIT = 300;
 const HEALTH_POLL_MS = 1000;
@@ -39,8 +49,8 @@ const RUN_TIMEOUT_MS = 120000;
 const RUN_OUTPUT_LIMIT = 200000;
 
 const FORK_SUBDIRS = [
-  path.join('mods', 'opencode', 'packages', 'opencode', 'bin'),
   path.join('ide', 'packages', 'opencode', 'bin'),
+  path.join('mods', 'opencode', 'packages', 'opencode', 'bin'),
 ];
 
 // Bundled fork binary: dev → core_platform/resources/opencode/, packaged →
@@ -91,10 +101,18 @@ export class OpenCodeDaemonManager {
   private healthDeadline = 0;
   private readonly logs: string[] = [];
   private pathProbeCache: { value: string | null; at: number } | null = null;
+  private readonly options: OpenCodeDaemonOptions;
+
+  constructor(options: OpenCodeDaemonOptions = {}) {
+    this.options = options;
+  }
 
   /* ------------------------------ binary lookup ----------------------------- */
 
   private probePath(name: string): Promise<string | null> {
+    if (this.options.pathProbe) {
+      return this.options.pathProbe(name);
+    }
     const cached = this.pathProbeCache;
     if (cached && Date.now() - cached.at < 30000) {
       return Promise.resolve(cached.value ? cached.value : null);
@@ -114,7 +132,8 @@ export class OpenCodeDaemonManager {
   private fileCandidates(): string[] {
     const baseNames = ['opencode', 'opencode.exe', 'opencode.cmd'];
     const out: string[] = [];
-    const envBin = process.env.AGE_OPENCODE_BIN;
+    const env = this.options.env ?? process.env;
+    const envBin = env.AGE_OPENCODE_BIN;
     if (envBin && envBin.trim().length > 0) {
       out.push(envBin.trim());
       if (!path.extname(envBin)) {
@@ -122,11 +141,15 @@ export class OpenCodeDaemonManager {
       }
     }
     // Packaged Electron: process.resourcesPath/opencode/
-    const packaged = (process as unknown as { resourcesPath?: string }).resourcesPath;
+    const packaged =
+      this.options.resourcesPath !== undefined
+        ? this.options.resourcesPath
+        : (process as unknown as { resourcesPath?: string }).resourcesPath;
     if (packaged) {
       for (const name of baseNames) out.push(path.join(packaged, 'opencode', name));
     }
-    for (const root of rootsToProbe()) {
+    const roots = this.options.roots ?? rootsToProbe();
+    for (const root of roots) {
       for (const dir of BUNDLED_SUBDIRS) {
         for (const name of baseNames) out.push(path.join(root, dir, name));
       }
@@ -232,45 +255,84 @@ export class OpenCodeDaemonManager {
   /* ----------------------------- lifecycle control --------------------------- */
 
   /**
+   * Write opencode.json with the age-godot MCP endpoint into `dir`.
+   * Preserves any existing fields in opencode.json.
+   */
+  private writeConfigFile(dir: string, url: string): string {
+    const configPath = path.join(dir, 'opencode.json');
+    let config: Record<string, unknown> = {};
+    try {
+      config = JSON.parse(fs.readFileSync(configPath, 'utf8')) as Record<string, unknown>;
+    } catch {
+      /* no existing config */
+    }
+    const mcp = { ...(config['mcp'] as Record<string, unknown> | undefined) };
+    mcp['age-godot'] = { type: 'remote', url, enabled: true, oauth: false, timeout: 20000 };
+    config['mcp'] = mcp;
+    fs.mkdirSync(dir, { recursive: true });
+    const serialized = JSON.stringify(config, null, 2);
+    if (this.options.writeFile) {
+      this.options.writeFile(configPath, serialized);
+    } else {
+      fs.writeFileSync(configPath, serialized, 'utf8');
+    }
+    return configPath;
+  }
+
+  /**
    * AGE Godot MCP endpoint (resolved lazily at spawn time — the engine HTTP
-   * port is known by then). Written into the daemon cwd as opencode.json so
-   * every OpenCode agent session gets the Godot tools.
+   * port is known by then). Written into the daemon cwd as opencode.json,
+   * falling back to a writable directory when cwd is read-only (e.g. a
+   * packaged Electron resources/opencode folder).
    */
   mcpUrl: (() => string | null) | null = null;
 
-  private writeMcpConfig(cwd: string): void {
+  writeMcpConfig(cwd: string): { configPath: string; usedFallback: boolean } | null {
     const url = this.mcpUrl?.();
-    if (!url) return;
+    if (!url) return null;
     try {
-      const configPath = path.join(cwd, 'opencode.json');
-      let config: Record<string, unknown> = {};
-      try {
-        config = JSON.parse(fs.readFileSync(configPath, 'utf8')) as Record<string, unknown>;
-      } catch {
-        /* no existing config */
-      }
-      const mcp = { ...(config['mcp'] as Record<string, unknown> | undefined) };
-      mcp['age-godot'] = { type: 'remote', url, enabled: true, oauth: false, timeout: 20000 };
-      config['mcp'] = mcp;
-      fs.mkdirSync(cwd, { recursive: true });
-      fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
+      const configPath = this.writeConfigFile(cwd, url);
       this.pushLog(`mcp: wrote ${url} -> ${configPath}`, 'sys');
+      return { configPath, usedFallback: false };
     } catch (err) {
-      this.pushLog(`mcp: config write failed: ${err instanceof Error ? err.message : String(err)}`, 'err');
+      this.pushLog(
+        `mcp: cwd config write failed (${toMessage(err)}), trying fallback`,
+        'sys'
+      );
+      const fallbackDir =
+        this.options.fallbackConfigDir ?? path.join(os.tmpdir(), 'age-opencode');
+      try {
+        const configPath = this.writeConfigFile(fallbackDir, url);
+        this.pushLog(`mcp: wrote fallback ${url} -> ${configPath}`, 'sys');
+        return { configPath, usedFallback: true };
+      } catch (fallbackErr) {
+        this.pushLog(`mcp: config write failed: ${toMessage(fallbackErr)}`, 'err');
+        return null;
+      }
     }
   }
 
+  private buildSpawnEnv(cwd: string): NodeJS.ProcessEnv {
+    const baseEnv = { ...(this.options.env ?? process.env) };
+    const written = this.writeMcpConfig(cwd);
+    if (written?.usedFallback && !baseEnv.OPENCODE_CONFIG) {
+      baseEnv.OPENCODE_CONFIG = written.configPath;
+    }
+    return baseEnv;
+  }
+
   private spawnDaemon(bin: string): void {
-    const argsSpec = process.env.AGE_OPENCODE_ARGS?.trim();
+    const envSource = this.options.env ?? process.env;
+    const argsSpec = envSource.AGE_OPENCODE_ARGS?.trim();
     const args =
       argsSpec && argsSpec.length > 0
         ? parseArgs(argsSpec)
         : ['serve', '--port', String(OPENCODE_PORT), '--hostname', '127.0.0.1'];
     const cwd = this.forkDirFor(bin);
-    this.writeMcpConfig(cwd);
+    const env = this.buildSpawnEnv(cwd);
     const child = this.spawnCli(bin, args, {
       cwd,
-      env: { ...process.env },
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
@@ -314,7 +376,7 @@ export class OpenCodeDaemonManager {
       return {
         ok: false,
         error: 'OpenCode CLI not found',
-        hint: 'Set AGE_OPENCODE_BIN to the forked opencode binary, or drop the fork build at mods/opencode/packages/opencode/bin/opencode.',
+        hint: 'Set AGE_OPENCODE_BIN to the forked opencode binary, or drop the fork build at ide/packages/opencode/bin/opencode.',
       };
     }
     this.spawnDaemon(bin);
@@ -383,7 +445,7 @@ export class OpenCodeDaemonManager {
       restarts: this.restarts,
       hint:
         bin === null
-          ? 'Forked OpenCode CLI not found. Set AGE_OPENCODE_BIN or place a build at mods/opencode/packages/opencode/bin/opencode.'
+          ? 'Forked OpenCode CLI not found. Set AGE_OPENCODE_BIN or place a build at ide/packages/opencode/bin/opencode.'
           : null,
     };
   }
@@ -396,12 +458,13 @@ export class OpenCodeDaemonManager {
       return {
         ok: false,
         output:
-          'OpenCode CLI not found. Set AGE_OPENCODE_BIN or place a build at mods/opencode/packages/opencode/bin/opencode.',
+          'OpenCode CLI not found. Set AGE_OPENCODE_BIN or place a build at ide/packages/opencode/bin/opencode.',
         exit_code: null,
       };
     }
     const trimmed = prompt.trim();
     const workdir = cwd && cwd.trim().length > 0 ? cwd.trim() : this.forkDirFor(bin);
+    const env = this.buildSpawnEnv(workdir);
     return new Promise<OpenCodeRunResult>((resolve) => {
       let output = '';
       let settled = false;
@@ -410,7 +473,7 @@ export class OpenCodeDaemonManager {
         ['run', trimmed],
         {
           cwd: workdir,
-          env: { ...process.env },
+          env,
           stdio: ['ignore', 'pipe', 'pipe'],
           windowsHide: true,
         }
