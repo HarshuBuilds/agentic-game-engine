@@ -190,6 +190,9 @@ export interface LauncherOptions {
   searchDirs?: string[];
   env?: NodeJS.ProcessEnv;
   bundledCandidates?: string[];
+  platform?: NodeJS.Platform;
+  arch?: string;
+  resourcesPath?: string;
 }
 
 export interface LaunchConfig {
@@ -285,35 +288,80 @@ export class ProcessLauncher {
     return [...exes].sort((a, b) => score(a) - score(b) || a.localeCompare(b));
   }
 
+  static bundledBinaryNames(
+    platform: NodeJS.Platform = process.platform,
+    arch: string = process.arch,
+  ): string[] {
+    // AGENTIC_ENGINE_MOD — prioritize HarshuBuilds/godot (GodotAGE) binaries
+    // over vanilla Godot binaries on every platform.
+    if (platform === 'win32') {
+      return [
+        'GodotAGE_v4.7.2_win64.exe',
+        'GodotAGE_v4.3.1_win64.exe',
+        'GodotAGE.exe',
+        'Godot_v4.3-stable_win64.exe',
+        'Godot.exe',
+      ];
+    }
+    if (platform === 'darwin') {
+      const macArch = arch === 'x64' ? 'x86_64' : arch;
+      return [
+        path.join('GodotAGE.app', 'Contents', 'MacOS', 'GodotAGE'),
+        path.join('GodotAGE.app', 'Contents', 'MacOS', 'Godot'),
+        'GodotAGE_v4.7.2_macos.universal',
+        `GodotAGE_v4.7.2_macos.${macArch}`,
+        'GodotAGE_v4.3.1_macos.universal',
+        'GodotAGE',
+        path.join('Godot.app', 'Contents', 'MacOS', 'Godot'),
+        'Godot_v4.3-stable_macos.universal',
+        'Godot',
+      ];
+    }
+    const linuxArch = arch === 'x64' ? 'x86_64' : arch;
+    const candidates = [
+      `GodotAGE_v4.7.2_linux.${linuxArch}`,
+      'GodotAGE_v4.7.2_linux.x86_64',
+      `GodotAGE_v4.3.1_linux.${linuxArch}`,
+      'GodotAGE_v4.3.1_linux.x86_64',
+      `GodotAGE_linux.${linuxArch}`,
+      'GodotAGE',
+      `Godot_v4.3-stable_linux.${linuxArch}`,
+      'Godot_v4.3-stable_linux.x86_64',
+      'Godot',
+    ];
+    return [...new Set(candidates)];
+  }
+
   private _bundledCandidates(): string[] {
     if (this.options.bundledCandidates !== undefined) return this.options.bundledCandidates;
-    const out: string[] = [];
-    // AGENTIC_ENGINE_MOD — prefer the Agentic-modified Godot binary (age_bridge)
-    // in every bundled location; the vanilla 4.3 binary stays as fallback.
+    const names = ProcessLauncher.bundledBinaryNames(
+      this.options.platform ?? process.platform,
+      this.options.arch ?? process.arch,
+    );
+    const dirs: string[] = [];
     // Packaged Electron: process.resourcesPath/godot/
-    const packaged = (process as unknown as { resourcesPath?: string }).resourcesPath;
+    const packaged =
+      this.options.resourcesPath ??
+      (process as unknown as { resourcesPath?: string }).resourcesPath;
     if (packaged) {
-      out.push(path.join(packaged, 'godot', 'GodotAGE_v4.7.2_win64.exe'));
-      out.push(path.join(packaged, 'godot', 'GodotAGE_v4.3.1_win64.exe'));
-      out.push(path.join(packaged, 'godot', 'Godot_v4.3-stable_win64.exe'));
+      dirs.push(path.join(packaged, 'godot'));
     }
     // Dev layout: core_platform/resources/godot/ relative to this file (dist/src/bridge)
     try {
       const here = path.dirname(fileURLToPath(import.meta.url));
-      out.push(path.join(here, '../../../resources/godot/GodotAGE_v4.7.2_win64.exe'));
-      out.push(path.join(here, '../../../resources/godot/GodotAGE_v4.3.1_win64.exe'));
-      out.push(path.join(here, '../../../resources/godot/Godot_v4.3-stable_win64.exe'));
-      out.push(path.join(here, '../../../../core_platform/resources/godot/GodotAGE_v4.7.2_win64.exe'));
-      out.push(path.join(here, '../../../../core_platform/resources/godot/GodotAGE_v4.3.1_win64.exe'));
-      out.push(path.join(here, '../../../../core_platform/resources/godot/Godot_v4.3-stable_win64.exe'));
+      dirs.push(path.join(here, '../../../resources/godot'));
+      dirs.push(path.join(here, '../../../../core_platform/resources/godot'));
     } catch { /* ignore */ }
     // Fallback: cwd-relative
-    out.push(path.resolve('core_platform/resources/godot/GodotAGE_v4.7.2_win64.exe'));
-    out.push(path.resolve('core_platform/resources/godot/GodotAGE_v4.3.1_win64.exe'));
-    out.push(path.resolve('core_platform/resources/godot/Godot_v4.3-stable_win64.exe'));
-    out.push(path.resolve('resources/godot/GodotAGE_v4.7.2_win64.exe'));
-    out.push(path.resolve('resources/godot/GodotAGE_v4.3.1_win64.exe'));
-    out.push(path.resolve('resources/godot/Godot_v4.3-stable_win64.exe'));
+    dirs.push(path.resolve('core_platform/resources/godot'));
+    dirs.push(path.resolve('resources/godot'));
+
+    const out: string[] = [];
+    for (const dir of dirs) {
+      for (const name of names) {
+        out.push(path.join(dir, name));
+      }
+    }
     return out;
   }
 
