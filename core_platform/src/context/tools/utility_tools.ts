@@ -3,12 +3,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { spawn } from 'node:child_process';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { z } from 'zod';
 import type { ITool, ToolCategory, RiskLevel, ToolContext, ToolResult } from '../types.js';
+import type { CustomToolStep } from './custom_tool_store.js';
 import { PolicyEngine } from '../sandbox/policy.js';
 import { magicType, sha256Hex } from '../../assets/downloader.js';
-import { CustomToolStore, specToTool } from './custom_tool_store.js';
+import { CustomToolStore, loadPersistedCustomTools, specToTool } from './custom_tool_store.js';
 import { getToolRegistry } from '../tool_registry.js';
+
+/** Hard cap for any single remote download. */
+export const MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024;
+/** Hard cap for text returned to an agent. */
+export const MAX_FETCH_CHARS = 60_000;
 
 /* ----------------------------- small encoders ----------------------------- */
 
@@ -103,6 +111,112 @@ function fail(message: string): ToolResult {
   return { ok: false, error: { message } };
 }
 
+/* ------------------------------ network guard ------------------------------ */
+
+const privateV4: Array<[string, number]> = [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+];
+
+function ipv4ToInt(ip: string): number {
+  return ip.split('.').reduce((acc, part) => (acc << 8) + Number(part), 0) >>> 0;
+}
+
+/** True for loopback / link-local / private / reserved addresses (SSRF targets). */
+export function isPrivateAddress(ip: string): boolean {
+  const family = isIP(ip);
+  if (family === 4) {
+    const value = ipv4ToInt(ip);
+    return privateV4.some(([base, bits]) => {
+      const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+      return (value & mask) === (ipv4ToInt(base) & mask);
+    });
+  }
+  if (family === 6) {
+    const lower = ip.toLowerCase();
+    if (lower === '::' || lower === '::1') return true;
+    if (lower.startsWith('fe80') || lower.startsWith('fc') || lower.startsWith('fd')) return true;
+    // IPv4-mapped (::ffff:127.0.0.1)
+    const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return isPrivateAddress(mapped[1]);
+    return false;
+  }
+  return false;
+}
+
+/**
+ * Rejects non-HTTP(S) schemes and any URL that resolves to a loopback,
+ * link-local, private or otherwise reserved address. Checked on the parsed
+ * hostname *and* on the resolved address list so DNS rebinding tricks that use
+ * a public name for a private A record are caught too.
+ */
+export async function assertPublicUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`invalid URL: ${rawUrl}`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`blocked URL scheme '${parsed.protocol}' (only http/https allowed)`);
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  if (host.toLowerCase() === 'localhost' || host.toLowerCase().endsWith('.localhost')) {
+    throw new Error(`blocked URL: '${parsed.hostname}' resolves to this machine`);
+  }
+  if (isIP(host) !== 0) {
+    if (isPrivateAddress(host)) throw new Error(`blocked URL: '${host}' is a private/loopback address`);
+    return parsed;
+  }
+  let addresses: Array<{ address: string }>;
+  try {
+    addresses = await lookup(host, { all: true });
+  } catch (err) {
+    throw new Error(`DNS lookup failed for '${host}': ${err instanceof Error ? err.message : String(err)}`);
+  }
+  for (const { address } of addresses) {
+    if (isPrivateAddress(address)) {
+      throw new Error(`blocked URL: '${host}' resolves to private address ${address}`);
+    }
+  }
+  return parsed;
+}
+
+/** Reads a response body with a hard byte cap; aborts streaming past the cap. */
+export async function readCapped(
+  res: { headers: { get(name: string): string | null }; body: ReadableStream<Uint8Array> | null },
+  cap: number,
+): Promise<Buffer> {
+  const declared = Number(res.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declared) && declared > cap) {
+    throw new Error(`response too large (${declared} bytes > ${cap} byte limit)`);
+  }
+  if (!res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > cap) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error(`response exceeded ${cap} byte limit`);
+    }
+    parts.push(value);
+  }
+  return Buffer.concat(parts.map((p) => Buffer.from(p)), total);
+}
+
 function writeScoped(ctx: ToolContext, inputPath: string, data: Buffer | string): ToolResult {
   const { abs, within } = resolveScoped(ctx, inputPath);
   if (!within) return fail(`path '${inputPath}' escapes workspace root`);
@@ -136,15 +250,21 @@ export function createUtilityTools(deps: { workspaceRoot?: string } = {}): ITool
     zodSchema: z.object({ url: z.string().url() }),
     outputs: { type: 'object', properties: { ok: { type: 'boolean' }, body: { type: 'string' } } },
     execution_timeout_ms: 30_000,
-    async execute(inputs, _ctx): Promise<ToolResult> {
+    async execute(inputs, ctx): Promise<ToolResult> {
       const { url } = inputs as { url: string };
+      const signal = ctx?.signal;
       try {
+        await assertPublicUrl(url);
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 25000);
-        const r = await fetch(url, { signal: ctrl.signal, redirect: 'follow' });
-        clearTimeout(timer);
-        const text = await r.text();
-        return { ok: true, output: { ok: r.ok, status: r.status, body: text.slice(0, 60_000) } };
+        signal?.addEventListener('abort', () => ctrl.abort(), { once: true });
+        try {
+          const r = await fetch(url, { signal: ctrl.signal, redirect: 'follow' });
+          const buf = await readCapped(r, MAX_FETCH_CHARS);
+          return { ok: true, output: { ok: r.ok, status: r.status, body: buf.toString('utf8') } };
+        } finally {
+          clearTimeout(timer);
+        }
       } catch (err) {
         return fail(`web fetch failed: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -154,7 +274,7 @@ export function createUtilityTools(deps: { workspaceRoot?: string } = {}): ITool
   const commandRun: ITool = {
     tool_id: 'command_run',
     name: 'Run Command',
-    description: 'Runs an allow-listed command inside the workspace and captures output.',
+    description: 'Runs an allow-listed command inside the agent workspace and captures output.',
     category: 'system',
     risk_level: 'MEDIUM',
     inputs: {
@@ -165,18 +285,33 @@ export function createUtilityTools(deps: { workspaceRoot?: string } = {}): ITool
     zodSchema: z.object({ command: z.string().min(1) }),
     outputs: { type: 'object', properties: { exit_code: { type: 'number' }, stdout: { type: 'string' }, stderr: { type: 'string' } } },
     execution_timeout_ms: 45_000,
-    async execute(inputs, _ctx): Promise<ToolResult> {
+    async execute(inputs, ctx): Promise<ToolResult> {
       const { command } = inputs as { command: string };
-      const dangerous = /[;&|>`]|\brm\s+-rf\b|\bdel\s+\/[sq]\b/i;
+      const dangerous = /[;&|>`\n\r]|\brm\s+-rf\b|\bdel\s+\/[sq]\b/i;
       if (dangerous.test(command)) return fail('command contains disallowed shell operators');
       const parts = command.trim().split(/\s+/);
       const bin = parts[0];
       if (!bin) return fail('empty command');
-      if (!/(^g?make\b|^node\b|^npm\b|^python\b|^python3\b|^tsc\b|^godot\b|^git\b|^npx\b|^pip\b|^dotnet\b|^cargo\b)/i.test(bin)) {
-        return fail(`command '${bin}' not allowed (whitelist)`);
+      // Only real build/lint/engine executables — the interpreter escape hatches
+      // (`node -e`, `python -c`, `npx <pkg>`, arbitrary `npm exec`) are refused
+      // because they turn an allow-listed binary into arbitrary code execution.
+      const ALLOWED_BIN = /^(g?make|godot|tsc|dotnet|cargo|git)$/i;
+      const binName = bin.replace(/\.(exe|cmd|bat)$/i, '');
+      if (!ALLOWED_BIN.test(binName)) {
+        return fail(`command '${bin}' not allowed (whitelist: make, godot, tsc, dotnet, cargo, git)`);
       }
+      if (/^(node|python3?|npm|npx|pip|pip3)$/i.test(binName)) return fail('interpreter binaries are not allowed');
+      if (binName === 'git' && parts.slice(1).some((a) => /^(-c|--exec-path|--upload-pack|--receive-pack)$/i.test(a))) {
+        return fail('git option overrides are not allowed');
+      }
+      // Commands run in the agent's workspace, not the server's launch directory.
+      const cwd = path.resolve(ctx?.workspace_root || root);
+      if (!fs.existsSync(cwd)) return fail(`workspace does not exist: ${cwd}`);
+      const engine = new PolicyEngine(cwd);
+      const decision = engine.checkCommand({ level: 4 }, command);
+      if (!decision.allowed) return fail(`policy denied: ${decision.reason ?? 'command not permitted'}`);
       return new Promise((resolvePromise) => {
-        const child = spawn(bin, parts.slice(1), { cwd: root, shell: false });
+        const child = spawn(bin, parts.slice(1), { cwd, shell: false, windowsHide: true });
         let stdout = '';
         let stderr = '';
         const cap = 50_000;
@@ -186,7 +321,7 @@ export function createUtilityTools(deps: { workspaceRoot?: string } = {}): ITool
         child.on('error', (err) => { clearTimeout(timer); resolvePromise(fail(`spawn error: ${err.message}`)); });
         child.on('close', (code) => {
           clearTimeout(timer);
-          resolvePromise({ ok: true, output: { exit_code: code ?? -1, stdout, stderr } });
+          resolvePromise({ ok: code === 0, output: { exit_code: code ?? -1, stdout, stderr } });
         });
       });
     },
@@ -528,15 +663,16 @@ ${concept}
     zodSchema: z.object({ query: z.string().min(2), n: z.number().int().min(1).max(10).default(5) }),
     outputs: { type: 'object', properties: { results: { type: 'array' } } },
     execution_timeout_ms: 30_000,
-    async execute(inputs, _ctx): Promise<ToolResult> {
+    async execute(inputs, ctx): Promise<ToolResult> {
       const { query, n } = inputs as { query: string; n: number };
       try {
         const url = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`;
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 25000);
+        ctx?.signal?.addEventListener('abort', () => ctrl.abort(), { once: true });
         const r = await fetch(url, { signal: ctrl.signal, headers: { 'user-agent': 'Mozilla/5.0' } });
+        const html = (await readCapped(r, 2 * 1024 * 1024)).toString('utf8');
         clearTimeout(timer);
-        const html = await r.text();
         // Parse results from the lite HTML layout.
         const results: Array<{ title: string; url: string }> = [];
         const linkRe = /<a[^>]+class="result-link"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
@@ -580,12 +716,17 @@ const assetDownloadUrl: ITool = {
     async execute(inputs, ctx: ToolContext): Promise<ToolResult> {
       const { url, name } = inputs as { url: string; name: string };
       try {
+        await assertPublicUrl(url);
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 55000);
+        ctx?.signal?.addEventListener('abort', () => ctrl.abort(), { once: true });
         const r = await fetch(url, { signal: ctrl.signal, redirect: 'follow' });
+        if (!r.ok) {
+          clearTimeout(timer);
+          return fail(`download failed: HTTP ${r.status}`);
+        }
+        const buf = await readCapped(r, MAX_DOWNLOAD_BYTES);
         clearTimeout(timer);
-        if (!r.ok) return fail(`download failed: HTTP ${r.status}`);
-        const buf = Buffer.from(await r.arrayBuffer());
         const kind = magicType(buf);
         const ALLOWED = new Set(['png', 'jpeg', 'gif', 'wav', 'ogg', 'glb']);
         if (!ALLOWED.has(kind)) return fail(`unrecognized/unsupported content type '${kind}' (allowed: ${[...ALLOWED].join(', ')}) — refusing to save`);
@@ -609,7 +750,8 @@ const assetDownloadUrl: ITool = {
 const customToolRegister: ITool = {
     tool_id: 'custom_tool_register',
     name: 'Register Custom Tool/Skill',
-    description: 'Registers a new reusable tool/skill at runtime and persists it (usable anytime after restart). Provide a JS function body: (inputs, ctx) => ({ ok: true, output: X }) or throw/-return { ok:false, error:{message} }.',
+    description:
+      'Registers a reusable declarative tool/skill and persists it (reloaded on every start). Provide ordered steps: read_file, list_dir, write_file, http_get or value. Paths are workspace-relative; `{{input_name}}` placeholders are filled from the call inputs.',
     category: 'system',
     risk_level: 'HIGH',
     requires_approval: true,
@@ -621,9 +763,9 @@ const customToolRegister: ITool = {
         description: { type: 'string' },
         category: { type: 'string', enum: ['filesystem', 'game_engine', 'code', 'communication', 'system'] },
         risk_level: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] },
-        fn: { type: 'string', description: 'JS body evaluated at call time' },
+        steps: { type: 'array', description: 'Ordered declarative steps' },
       },
-      required: ['tool_id', 'description', 'fn'],
+      required: ['tool_id', 'description', 'steps'],
     },
     zodSchema: z.object({
       tool_id: z.string().regex(/^[a-z0-9_]{1,64}$/),
@@ -631,18 +773,37 @@ const customToolRegister: ITool = {
       description: z.string().min(1),
       category: z.enum(['filesystem', 'game_engine', 'code', 'communication', 'system']).optional(),
       risk_level: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
-      fn: z.string().min(1),
+      steps: z
+        .array(
+          z.discriminatedUnion('op', [
+            z.object({ op: z.literal('read_file'), path: z.string().min(1) }),
+            z.object({ op: z.literal('list_dir'), path: z.string().min(1) }),
+            z.object({ op: z.literal('write_file'), path: z.string().min(1), content: z.string() }),
+            z.object({ op: z.literal('http_get'), url: z.string().url() }),
+            z.object({ op: z.literal('value'), value: z.string() }),
+          ]),
+        )
+        .min(1)
+        .max(32),
     }),
     outputs: { type: 'object', properties: { tool_id: { type: 'string' }, persisted: { type: 'boolean' }, total_tools: { type: 'number' } } },
     execution_timeout_ms: 10_000,
     async execute(inputs, ctx: ToolContext): Promise<ToolResult> {
+      const src = inputs as {
+        tool_id: string;
+        name?: string;
+        description: string;
+        category?: ToolCategory;
+        risk_level?: RiskLevel;
+        steps: CustomToolStep[];
+      };
       const spec = {
-        tool_id: (inputs as { tool_id: string }).tool_id,
-        name: (inputs as { name?: string }).name,
-        description: (inputs as { description: string }).description,
-        category: (inputs as { category?: ToolCategory }).category,
-        risk_level: (inputs as { risk_level?: RiskLevel }).risk_level,
-        fn: (inputs as { fn: string }).fn,
+        tool_id: src.tool_id,
+        name: src.name,
+        description: src.description,
+        category: src.category,
+        risk_level: src.risk_level,
+        steps: src.steps,
       };
       try {
         const registry = getToolRegistry();
@@ -675,4 +836,9 @@ const customToolRegister: ITool = {
     assetPlaceholder,
     customToolRegister,
   ];
+}
+
+/** Loads `.agentic_tools.json` from `workspaceRoot` into the shared registry (startup path). */
+export function registerPersistedCustomTools(workspaceRoot: string): number {
+  return loadPersistedCustomTools(workspaceRoot, getToolRegistry());
 }

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { DbHandle } from '../src/db/database.js';
 import { z } from 'zod';
 import { ToolRegistry, getToolRegistry, resetToolRegistry } from '../src/context/tool_registry.js';
 import type { ITool, ToolContext } from '../src/context/types.js';
@@ -36,8 +37,7 @@ afterEach(() => {
   resetToolRegistry();
 });
 
-function baseCtx(overrides: Partial<ToolContext> = {}): ToolContext {
-  return {
+function baseCtx(overrides: Partial<ToolContext> = {}): ToolContext {  return {
     agent_id: 'agent-1',
     session_id: 'sess-1',
     workspace_root: tmpDir,
@@ -499,10 +499,10 @@ describe('chunker', () => {
 });
 
 describe('bm25 index', () => {
-  let db: DatabaseSync;
+  let db: DbHandle;
 
   beforeEach(() => {
-    db = new DatabaseSync(':memory:');
+    db = new DatabaseSync(':memory:') as unknown as DbHandle;
   });
 
   afterEach(() => {
@@ -565,7 +565,7 @@ describe('vector store', () => {
 
 describe('hybrid search RRF', () => {
   it('merges bm25 and vector rankings with reciprocal rank fusion', async () => {
-    const db = new DatabaseSync(':memory:');
+    const db = new DatabaseSync(':memory:') as unknown as DbHandle;
     const bm25 = new BM25Index(db);
     const vector = new VectorStore();
     const hybrid = new HybridSearchController(bm25, vector);
@@ -596,7 +596,7 @@ describe('hybrid search RRF', () => {
 
 describe('project indexer', () => {
   it('indexes files with the right chunker and updates both indexes', async () => {
-    const db = new DatabaseSync(':memory:');
+    const db = new DatabaseSync(':memory:') as unknown as DbHandle;
     fs.writeFileSync(
       path.join(tmpDir, 'hero.gd'),
       ['extends CharacterBody2D', '', 'func jump():', '\tvelocity.y = -400'].join('\n')
@@ -628,7 +628,7 @@ describe('project indexer', () => {
   });
 
   it('walks reindexAll skipping node_modules and .git', async () => {
-    const db = new DatabaseSync(':memory:');
+    const db = new DatabaseSync(':memory:') as unknown as DbHandle;
     fs.mkdirSync(path.join(tmpDir, 'node_modules', 'pkg'), { recursive: true });
     fs.mkdirSync(path.join(tmpDir, '.git'), { recursive: true });
     fs.mkdirSync(path.join(tmpDir, 'src'), { recursive: true });
@@ -695,11 +695,11 @@ describe('watcher debounce', () => {
 });
 
 describe('memory store', () => {
-  let db: DatabaseSync;
+  let db: DbHandle;
   let memory: MemoryStore;
 
   beforeEach(() => {
-    db = new DatabaseSync(':memory:');
+    db = new DatabaseSync(':memory:') as unknown as DbHandle;
     memory = new MemoryStore(db);
   });
 
@@ -726,6 +726,9 @@ describe('memory store', () => {
     expect(conv[0].role).toBe('user');
     expect(conv[1].content).toBe('greetings');
     expect(conv[0].id).toBeLessThan(conv[1].id);
+    expect(memory.getActiveConversationIds(10).sort()).toEqual(['conv-1', 'conv-2']);
+    // A negative window must not resurrect anything (clamped to "now").
+    expect(memory.getActiveConversationIds(-5).sort()).toEqual(['conv-1', 'conv-2']);
   });
 
   it('dedupes facts exactly and increments weight instead of inserting', () => {
@@ -762,11 +765,11 @@ describe('memory store', () => {
 });
 
 describe('consolidation worker', () => {
-  let db: DatabaseSync;
+  let db: DbHandle;
   let memory: MemoryStore;
 
   beforeEach(() => {
-    db = new DatabaseSync(':memory:');
+    db = new DatabaseSync(':memory:') as unknown as DbHandle;
     memory = new MemoryStore(db);
   });
 

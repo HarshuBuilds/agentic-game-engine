@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Activity, KeyRound, Loader2, Save, Trash2, Wallet } from 'lucide-react';
 import { desktopApi } from '../../api/desktop_api';
 import type {
@@ -6,6 +6,7 @@ import type {
   LlmUsageEntry,
   LlmUsageResponse,
   SecretKey,
+  SecretStatusEntry,
   SecretsStatus,
 } from '../../types';
 import { useToast } from '../common/Toasts';
@@ -97,6 +98,14 @@ export default function ProviderSettings() {
   });
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<SecretKey>>(new Set());
   const [customBusy, setCustomBusy] = useState(false);
+
+  // The API returns a list of `{ key, configured, preview, source }` entries;
+  // this indexes it by key so the render tree can do plain lookups.
+  const secretByKey = useMemo(() => {
+    const map: Partial<Record<SecretKey, SecretStatusEntry & { key: SecretKey }>> = {};
+    for (const entry of status?.status ?? []) map[entry.key] = entry;
+    return map;
+  }, [status]);
 
   const [budgets, setBudgets] = useState<LlmBudgets | null>(null);
   const [budgetLimitText, setBudgetLimitText] = useState('');
@@ -218,7 +227,6 @@ export default function ProviderSettings() {
       push(errorMessage(err, 'Failed to save the custom provider.'), 'error');
     } finally {
       setCustomBusy(false);
-      setBusyKeys(new Set(busyKeys));
     }
   };
 
@@ -287,10 +295,15 @@ export default function ProviderSettings() {
           Credentials are stored by the desktop backend and never leave this machine. Masked
           previews confirm what is configured.
         </p>
+        {status?.warning ? (
+          <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            Credential store warning: {status.warning}
+          </p>
+        ) : null}
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           {PROVIDERS.map((provider) => {
-            const entry = status?.status?.[provider.key];
+            const entry = secretByKey[provider.key];
             const busy = busyKeys.has(provider.key);
             const hasInput = inputValues[provider.key].trim().length > 0;
             return (
@@ -361,7 +374,7 @@ export default function ProviderSettings() {
         <div className="mt-4 flex flex-col rounded-xl border border-dashed border-accent/50 bg-bg/40 p-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-semibold text-white">Custom (OpenAI-compatible)</p>
-            {status?.status?.['custom_base_url']?.configured ? (
+            {secretByKey.custom_base_url?.configured ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-300">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 Configured
@@ -531,7 +544,7 @@ export default function ProviderSettings() {
           <div className="rounded-xl border border-borderc bg-bg/60 p-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted">Requests</p>
             <p className="mt-1.5 font-display text-2xl font-semibold text-white">
-              {formatTokens(summary?.request_count)}
+              {formatTokens(summary?.requests)}
             </p>
           </div>
         </div>

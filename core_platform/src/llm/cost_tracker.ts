@@ -1,4 +1,4 @@
-import type { EngineDatabase } from '../db/database.js';
+﻿import type { DbHandle, EngineDatabase } from '../db/database.js';
 
 export interface UsageLogEntry {
   provider: string;
@@ -50,10 +50,10 @@ function toSqlTimestamp(input: Date | string): string {
 }
 
 export class CostTracker {
-  private readonly database: EngineDatabase['db'];
+  private readonly database: DbHandle;
 
-  constructor(engine: EngineDatabase) {
-    this.database = engine.db;
+  constructor(engine: EngineDatabase | DbHandle) {
+    this.database = 'db' in engine ? engine.db : engine;
     this.ensureTables();
   }
 
@@ -61,7 +61,7 @@ export class CostTracker {
     this.database.exec(`
       CREATE TABLE IF NOT EXISTS llm_usage_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ts DATETIME DEFAULT CURRENT_TIMESTAMP,
+        ts TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         provider TEXT,
         model TEXT,
         prompt_tokens INTEGER,
@@ -106,11 +106,11 @@ export class CostTracker {
     }
     const row = this.database.prepare(sql).get(...params) as SqlRow;
     return {
-      requests: Number(row.requests ?? 0),
-      prompt_tokens: Number(row.prompt_tokens ?? 0),
-      completion_tokens: Number(row.completion_tokens ?? 0),
-      total_tokens: Number(row.total_tokens ?? 0),
-      total_cost_usd: Number(row.total_cost ?? 0),
+      requests: Number(row?.requests ?? 0),
+      prompt_tokens: Number(row?.prompt_tokens ?? 0),
+      completion_tokens: Number(row?.completion_tokens ?? 0),
+      total_tokens: Number(row?.total_tokens ?? 0),
+      total_cost_usd: Number(row?.total_cost ?? 0),
     };
   }
 
@@ -135,11 +135,20 @@ export class CostTracker {
   }
 
   setBudget(budget: BudgetState): void {
+    // Portable upsert: `ON CONFLICT â€¦ DO UPDATE` is SQLite-only and throws on
+    // the alasql fallback, which silently lost every budget write. Read-then-
+    // write is safe here because the row is a single global singleton.
+    const enabled = budget.enabled ? 1 : 0;
+    const existing = this.database.prepare('SELECT id FROM llm_budgets WHERE id = 1').get();
+    if (existing) {
+      this.database
+        .prepare('UPDATE llm_budgets SET enabled = ?, monthly_limit_usd = ? WHERE id = 1')
+        .run(enabled, budget.monthly_limit_usd);
+      return;
+    }
     this.database
-      .prepare(
-        'INSERT INTO llm_budgets (id, enabled, monthly_limit_usd) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled, monthly_limit_usd = excluded.monthly_limit_usd',
-      )
-      .run(budget.enabled ? 1 : 0, budget.monthly_limit_usd);
+      .prepare('INSERT INTO llm_budgets (id, enabled, monthly_limit_usd) VALUES (1, ?, ?)')
+      .run(enabled, budget.monthly_limit_usd);
   }
 
   getBudget(): BudgetState {
@@ -148,12 +157,19 @@ export class CostTracker {
     return { enabled: Number(row.enabled ?? 0) === 1, monthly_limit_usd: Number(row.monthly_limit_usd ?? 0) };
   }
 
+  /** Start of the current calendar month, in the same format rows are stored in. */
+  static monthStart(now: Date = new Date()): string {
+    return toSqlTimestamp(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)));
+  }
+
   checkBudget(): BudgetCheck {
     const budget = this.getBudget();
+    // Computed in JS: `TIMESTAMP('now','start of month')` does not exist in the
+    // alasql fallback, which made budget enforcement silently ineffective.
     const row = this.database
-      .prepare("SELECT COALESCE(SUM(cost_usd), 0) AS spend FROM llm_usage_logs WHERE ts >= datetime('now', 'start of month')")
-      .get() as SqlRow;
-    const totalSpend = Number(row.spend ?? 0);
+      .prepare('SELECT COALESCE(SUM(cost_usd), 0) AS spend FROM llm_usage_logs WHERE ts >= ?')
+      .get(CostTracker.monthStart()) as SqlRow;
+    const totalSpend = Number(row?.spend ?? 0);
     return {
       allowed: !budget.enabled || totalSpend < budget.monthly_limit_usd,
       total_spend: totalSpend,

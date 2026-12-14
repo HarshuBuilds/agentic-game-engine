@@ -6,6 +6,7 @@ import type { ProjectRepository } from '../db/project_repository.js';
 import { SecretsManager } from '../secrets/secrets_manager.js';
 import { OSSecretsVault } from '../secrets/os_vault.js';
 import { LLMGateway } from '../llm/gateway.js';
+import type { LLMRequest } from '../llm/types.js';
 import { CostTracker } from '../llm/cost_tracker.js';
 import { OllamaProvider } from '../llm/providers/ollama_provider.js';
 import { OpenAIProvider } from '../llm/providers/openai_provider.js';
@@ -14,6 +15,7 @@ import { GeminiProvider } from '../llm/providers/gemini_provider.js';
 import { CustomProvider } from '../llm/providers/custom_provider.js';
 import { getToolRegistry } from '../context/tool_registry.js';
 import { registerDefaultTools } from '../context/register_default_tools.js';
+import { registerPersistedCustomTools } from '../context/tools/utility_tools.js';
 import { ProjectIndexer } from '../context/indexer/project_indexer.js';
 import { KnowledgeGraph } from '../context/knowledge_graph.js';
 import { Orchestrator } from '../orchestration/orchestrator.js';
@@ -31,6 +33,7 @@ import {
 } from '../loop/all.js';
 import { ProcessLauncher } from '../bridge/process_manager.js';
 import { loadPolicy, reviewAction } from '../security/autonomy_policy.js';
+import { applyLoopbackCors } from '../security/origin_guard.js';
 import { PrivacyControllerTelemetry } from './telemetry_service.js';
 import { registerGodotRoutes } from './godot_routes.js';
 import { registerMcpRoutes } from './mcp_routes.js';
@@ -53,10 +56,41 @@ interface JobRecord {
   error?: string;
 }
 
+/** Autonomy mode → sandbox level handed to the tool registry / PolicyEngine. */
+export const SANDBOX_LEVEL_FOR_MODE = {
+  assisted: 4 as const,
+  balanced: 5 as const,
+  autonomous: 5 as const,
+};
+
+/** Finished jobs are kept for a while so the UI can still read them, then dropped. */
+const JOB_RETENTION_MS = 15 * 60_000;
+const MAX_JOBS = 200;
+
+function pruneJobs(jobs: Map<string, JobRecord>): void {
+  const now = Date.now();
+  for (const [id, job] of jobs) {
+    if (job.status === 'running') continue;
+    const age = now - Date.parse(job.startedAt);
+    if (Number.isFinite(age) && age > JOB_RETENTION_MS) jobs.delete(id);
+  }
+  // Never let the map grow past the cap: drop the oldest finished entries.
+  if (jobs.size <= MAX_JOBS) return;
+  const finished = [...jobs.values()]
+    .filter((j) => j.status !== 'running')
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  for (const job of finished) {
+    if (jobs.size <= MAX_JOBS) break;
+    jobs.delete(job.id);
+  }
+}
+
+/** Loopback-only CORS: this server has no auth, so no web origin may call it. */
 function cors(req: Request, res: Response, next: NextFunction): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+  if (!applyLoopbackCors(req.headers.origin, (name, value) => res.setHeader(name, value))) {
+    res.status(403).json({ error: `cross-origin request from '${req.headers.origin}' is not allowed` });
+    return;
+  }
   if (req.method === 'OPTIONS') {
     res.sendStatus(204);
     return;
@@ -78,7 +112,9 @@ export function registerApiExtensions(
   const costTracker = new CostTracker(ctx.db);
   const gateway = new LLMGateway(
     [
-      new OllamaProvider(undefined, undefined),
+      // The Ollama base URL is user-configurable in settings; it used to be
+      // hardcoded so a remote/port-shifted Ollama was never reachable.
+      new OllamaProvider(safeGet('ollama_base_url') ?? undefined, undefined),
       new OpenAIProvider(undefined, () => safeGet('openai_api_key')),
       new AnthropicProvider(() => safeGet('anthropic_api_key'), undefined),
       new GeminiProvider(() => safeGet('gemini_api_key'), undefined),
@@ -92,7 +128,30 @@ export function registerApiExtensions(
   );
 
   const registry = getToolRegistry();
-  registerDefaultTools({ workspaceRoot: ctx.dataDir }, registry);
+  // Engine tools become reachable once a bridge manager exists; the shared
+  // instance is created below, so `registerDefaultTools` receives a lazy scene
+  // API that resolves at call time.
+  const lateCtx: { manager?: GodotBridgeManager } = {};
+  registerDefaultTools(
+    {
+      workspaceRoot: ctx.dataDir,
+      sceneApi: {
+        getContext: () => lateCtx.manager?.scene?.getContext() ?? Promise.reject(new Error('Godot engine not attached')),
+        setProperty: (target: string, property: string, value: unknown) =>
+          lateCtx.manager?.scene?.setProperty(target, property, value) ?? Promise.reject(new Error('Godot engine not attached')),
+        addChild: (parent: string, type: string, name: string) =>
+          lateCtx.manager?.scene?.addChild(parent, type, name) ?? Promise.reject(new Error('Godot engine not attached')),
+      },
+    },
+    registry,
+  );
+  // Custom tools persisted in the data dir were written but never loaded, so
+  // "usable after restart" was false.
+  try {
+    registerPersistedCustomTools(ctx.dataDir);
+  } catch (err) {
+    console.warn('[age] failed to load persisted custom tools:', err instanceof Error ? err.message : err);
+  }
 
   const indexers = new Map<string, ProjectIndexer>();
   const graphs = new Map<string, KnowledgeGraph>();
@@ -104,8 +163,9 @@ export function registerApiExtensions(
     complete: async (
       messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
     ) => {
-      telemetry.guardModel('gateway');
-      const res = await gateway.generate({ messages });
+      // The old code passed the literal 'gateway', so privacy mode rejected
+      // *every* call including the local Ollama ones it is meant to allow.
+      const res = await gateway.generate({ messages, offlineOnly: telemetry.privacyMode });
       return res.content;
     },
   };
@@ -137,7 +197,11 @@ export function registerApiExtensions(
 
   app.post('/api/llm/generate', async (req, res) => {
     try {
-      res.json(await gateway.generate(req.body ?? {}));
+      const body = (req.body ?? {}) as LLMRequest;
+      // Privacy mode is enforced for HTTP callers too, not only for the
+      // internal adapters: cloud providers are refused, local ones allowed.
+      const request: LLMRequest = telemetry.privacyMode ? { ...body, offlineOnly: true } : body;
+      res.json(await gateway.generate(request));
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
@@ -188,26 +252,53 @@ export function registerApiExtensions(
   });
 
   app.post('/api/tools/:id/execute', async (req, res) => {
-    const policy = loadPolicy({ global: { mode: telemetry.autonomyMode } });
-    const review = reviewAction(policy, {
-      toolId: req.params.id,
-      targetPath: req.body?.inputs?.path as string | undefined,
-      command: req.body?.inputs?.command as string | undefined,
-    });
-    if (!review.allowed && !review.needsApproval) {
-      res.status(403).json({ error: review.reason });
+    const tool = registry.get(req.params.id);
+    if (!tool) {
+      res.status(404).json({ error: `unknown tool '${req.params.id}'` });
       return;
     }
-    if (review.needsApproval && !req.body?.approved) {
-      res.status(202).json({ needs_approval: true, reason: review.reason });
+    const mode = telemetry.autonomyMode;
+    const policy = loadPolicy({ global: { mode } });
+    const targetPath = (req.body?.inputs?.path ?? req.body?.inputs?.workspace_root) as string | undefined;
+    const command = req.body?.inputs?.command as string | undefined;
+    const review = reviewAction(policy, { toolId: tool.tool_id, targetPath, command });
+    if (!review.allowed) {
+      res.status(403).json({ error: review.reason, needs_approval: false });
       return;
     }
+    // A HIGH/CRITICAL tool or a policy hit needs explicit human approval from
+    // this request. `approved: true` is the confirmation the UI's
+    // "Approve & Run" sends; anything else is a 202 pending-approval answer.
+    const needsHumanApproval = review.needsApproval || tool.requires_approval === true;
+    if (needsHumanApproval && req.body?.approved !== true) {
+      res.status(202).json({
+        needs_approval: true,
+        tool_id: tool.tool_id,
+        risk_level: tool.risk_level,
+        reason: review.reason,
+      });
+      return;
+    }
+    const agentId = String(req.body?.agent_id ?? 'desktop_user');
+    const workspaceRoot = String(req.body?.workspace_root ?? ctx.dataDir);
     try {
-      const result = await registry.executeTool(req.params.id, req.body?.inputs ?? {}, {
-        agent_id: 'desktop_user',
+      const result = await registry.executeTool(tool.tool_id, req.body?.inputs ?? {}, {
+        agent_id: agentId,
         session_id: 'ui',
-        workspace_root: String(req.body?.workspace_root ?? ctx.dataDir),
-        requestApproval: async () => true,
+        workspace_root: workspaceRoot,
+        // Confined to the workspace root unless the user asked for autonomy.
+        sandbox: { level: SANDBOX_LEVEL_FOR_MODE[mode] },
+        // The registry's own approval gate is satisfied by the same explicit
+        // `approved` flag — never by an unconditional `true`, which would have
+        // silently defeated `requires_approval` tools like custom_tool_register.
+        requestApproval: async () => req.body?.approved === true,
+      });
+      telemetry.audit('tool_executed', {
+        tool_id: tool.tool_id,
+        ok: result.ok,
+        mode,
+        workspace_root: workspaceRoot,
+        error: result.error?.message,
       });
       res.json(result);
     } catch (err) {
@@ -265,18 +356,23 @@ export function registerApiExtensions(
     }
     const orch = new Orchestrator({ llmClient: llmClientAdapter, pollIntervalMs: 100 });
     const job: JobRecord = { id: randomUUID(), kind: 'orchestrate', status: 'running', startedAt: new Date().toISOString() };
+    pruneJobs(jobs);
     jobs.set(job.id, job);
     void (async () => {
       try {
         const graph = await orch.bootstrapFromPrompt(row.path, prompt);
         await orch.start();
-        await orch.waitForIdle(120000);
+        // A build legitimately takes minutes; the old 2-minute cap marked live
+        // runs as failed and froze their snapshot mid-flight.
+        await orch.waitForIdle(Number(req.body?.timeout_ms ?? 15 * 60_000));
         await orch.stop();
         job.status = 'completed';
         job.result = { stats: graph.stats(), snapshot: graph.toJSON() };
       } catch (e) {
         job.status = 'failed';
         job.error = (e as Error).message;
+      } finally {
+        void orch.stop().catch(() => undefined);
       }
     })();
     res.json({ run_id: job.id });
@@ -307,6 +403,7 @@ export function registerApiExtensions(
       { phaseTimeoutMs, onPhase: (ph, st) => telemetry.audit('loop_phase', { phase: ph, status: st }) }
     );
     const job: JobRecord = { id: randomUUID(), kind: 'loop', status: 'running', startedAt: new Date().toISOString() };
+    pruneJobs(jobs);
     jobs.set(job.id, job);
     void loop
       .run(prompt, row.path)
@@ -356,6 +453,7 @@ export function registerApiExtensions(
   // One shared bridge manager: HTTP godot routes and the MCP endpoint attach to
   // the same engine instance.
   const sharedGodotManager = new GodotBridgeManager();
+  lateCtx.manager = sharedGodotManager;
   registerGodotRoutes(app, { ...ctx, manager: sharedGodotManager });
   registerMcpRoutes(app, () => sharedGodotManager);
   registerOpenCodeRoutes(app, {

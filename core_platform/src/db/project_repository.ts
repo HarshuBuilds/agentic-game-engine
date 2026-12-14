@@ -140,13 +140,18 @@ export class ProjectRepository {
   }
 
   touchProject(projectId: string): boolean {
+    // `CURRENT_TIMESTAMP` (bare keyword) works on both engines; the function
+    // form `CURRENT_TIMESTAMP()` is SQLite-only and is avoided on purpose.
     const result = this.database
       .prepare('UPDATE projects SET last_accessed = CURRENT_TIMESTAMP WHERE project_id = ?')
-      .run(projectId) as { changes?: number } | undefined;
-    return Number((result as { changes?: number })?.changes ?? 0) > 0;
+      .run(projectId);
+    return Number(result.changes ?? 0) > 0;
   }
 
   deleteProjectRecord(projectId: string): void {
+    // Explicit cascade: the schema cannot declare `ON DELETE CASCADE` because
+    // the alasql fallback parser rejects it, so recent files are removed here.
+    this.database.prepare('DELETE FROM recent_files WHERE project_id = ?').run(projectId);
     this.database.prepare('DELETE FROM projects WHERE project_id = ?').run(projectId);
   }
 

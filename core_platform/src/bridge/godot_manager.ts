@@ -89,6 +89,11 @@ export class GodotBridgeManager extends EventEmitter {
     return this.sceneApi;
   }
 
+  /** Scene API or null when nothing is attached (used by lazily-bound engine tools). */
+  get scene(): GodotSceneAPI | null {
+    return this.sceneApi;
+  }
+
   get_context(): ContextSnapshot {
     return this.tracker.getContext();
   }

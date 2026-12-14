@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbHandle } from '../../db/database.js';
 import { BM25Index } from './bm25_index.js';
 import { VectorStore } from './vector_store.js';
 import { HybridSearchController } from './hybrid_search.js';
@@ -35,7 +35,7 @@ export class ProjectIndexer {
   private readonly files = new Map<string, number>();
   private unsubscribe: (() => void) | null = null;
 
-  constructor(root: string, db: DatabaseSync, options: ProjectIndexerOptions = {}) {
+  constructor(root: string, db: DbHandle, options: ProjectIndexerOptions = {}) {
     this.root = path.resolve(root);
     this.bm25 = new BM25Index(db);
     this.vector = new VectorStore();

@@ -42,6 +42,10 @@ export class AgenticPlatformOrchestrator {
       preferences: this.preferences,
       projects: this.projects,
       dataDir: this.dataDir,
+      // Lazy: routes are registered before `listen()`, so the port is only
+      // known once the server is up. Without this getter the OpenCode MCP
+      // endpoint (`/mcp`) was never written into opencode.json.
+      port: () => this.server.port,
     });
   }
 

@@ -119,11 +119,19 @@ export type SecretKey =
 export interface SecretStatusEntry {
   configured: boolean;
   preview?: string | null;
+  /** Where the value comes from: the desktop vault or a process env variable. */
+  source?: 'vault' | 'env' | null;
 }
 
+/**
+ * The backend returns `{ status: SecretStatus[] }` — a *list* of per-key
+ * entries. It used to be typed as a map here, so every `status?.status?.[key]`
+ * lookup read `undefined` and every provider rendered "Not configured".
+ */
 export interface SecretsStatus {
-  status: Partial<Record<SecretKey, SecretStatusEntry>>;
+  status: Array<SecretStatusEntry & { key: SecretKey }>;
   privacy: boolean;
+  warning?: string;
 }
 
 export interface LlmModelInfo {
@@ -158,22 +166,30 @@ export interface LlmGenerationResult {
   usage: LlmUsage;
 }
 
+/** Mirrors `CostTracker.getUsageSummary()` on the backend (`requests`, not `request_count`). */
 export interface LlmUsageSummary {
+  requests?: number | null;
+  prompt_tokens?: number | null;
+  completion_tokens?: number | null;
   total_tokens?: number | null;
   total_cost_usd?: number | null;
-  request_count?: number | null;
 }
 
 export interface LlmUsageEntry {
+  id?: number | null;
   ts?: string | null;
   provider?: string | null;
   model?: string | null;
   model_used?: string | null;
+  prompt_tokens?: number | null;
+  completion_tokens?: number | null;
   total_tokens?: number | null;
   tokens?: number | null;
-  estimated_cost_usd?: number | null;
   cost_usd?: number | null;
+  estimated_cost_usd?: number | null;
   usage?: LlmUsage | null;
+  session_id?: string | null;
+  agent_id?: string | null;
 }
 
 export interface LlmUsageResponse {
@@ -207,6 +223,8 @@ export interface ToolExecutePayload {
 
 export interface ToolApprovalPending {
   needs_approval: true;
+  tool_id?: string;
+  risk_level?: string;
   reason: string;
 }
 

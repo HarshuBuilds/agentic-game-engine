@@ -64,29 +64,38 @@ describe('autonomy_policy cascade', () => {
 describe('reviewAction', () => {
   it('assisted mode requires approval for every write/exec tool but not read-only tools', () => {
     const policy = loadPolicy({ role: { mode: 'assisted' } });
-    for (const toolId of ['write_file', 'replace_content', 'run_command']) {
+    // Real registry ids must be recognised: this is the bug the audit found
+    // (`write_file`/`run_command` never matched the actual tool ids).
+    for (const toolId of ['fs_write_file', 'fs_delete', 'command_run', 'custom_tool_register', 'asset_download_url']) {
       const decision = reviewAction(policy, { toolId });
       expect(decision.allowed).toBe(true);
       expect(decision.needsApproval).toBe(true);
     }
-    expect(reviewAction(policy, { toolId: 'read_file' }).needsApproval).toBe(false);
+    expect(reviewAction(policy, { toolId: 'fs_read_file' }).needsApproval).toBe(false);
+    expect(reviewAction(policy, { toolId: 'web_fetch_url' }).needsApproval).toBe(false);
   });
 
   it('balanced mode flags critical file writes and unsafe commands only', () => {
     const policy = loadPolicy({ role: { mode: 'balanced' } });
-    expect(reviewAction(policy, { toolId: 'write_file', targetPath: '/repo/package.json' }).needsApproval).toBe(true);
-    expect(reviewAction(policy, { toolId: 'run_command', command: 'npm install left-pad' }).needsApproval).toBe(true);
-    expect(reviewAction(policy, { toolId: 'run_command', command: 'git push --force origin main' }).needsApproval).toBe(true);
-    expect(reviewAction(policy, { toolId: 'write_file', targetPath: '/repo/src/app.ts' }).needsApproval).toBe(false);
-    expect(reviewAction(policy, { toolId: 'run_command', command: 'npm run test' }).needsApproval).toBe(false);
+    expect(reviewAction(policy, { toolId: 'fs_write_file', targetPath: '/repo/package.json' }).needsApproval).toBe(true);
+    expect(reviewAction(policy, { toolId: 'command_run', command: 'npm install left-pad' }).needsApproval).toBe(true);
+    expect(reviewAction(policy, { toolId: 'command_run', command: 'git push --force origin main' }).needsApproval).toBe(true);
+    expect(reviewAction(policy, { toolId: 'fs_write_file', targetPath: '/repo/src/app.ts' }).needsApproval).toBe(false);
+    expect(reviewAction(policy, { toolId: 'command_run', command: 'npm run test' }).needsApproval).toBe(false);
+    expect(reviewAction(policy, { toolId: 'fs_read_file', targetPath: '/repo/.env' }).needsApproval).toBe(false);
   });
 
-  it('autonomous mode allows everything including unsafe commands', () => {
+  it('autonomous mode skips approvals but still blocks destructive commands', () => {
     const policy = loadPolicy({ role: { mode: 'autonomous' } });
-    const decision = reviewAction(policy, { toolId: 'run_command', command: 'npm install left-pad' });
-    expect(decision.allowed).toBe(true);
-    expect(decision.needsApproval).toBe(false);
-    expect(reviewAction(policy, { toolId: 'write_file', targetPath: '/repo/.env' }).allowed).toBe(true);
+    const benign = reviewAction(policy, { toolId: 'fs_write_file', targetPath: '/repo/src/app.ts' });
+    expect(benign.allowed).toBe(true);
+    expect(benign.needsApproval).toBe(false);
+    expect(reviewAction(policy, { toolId: 'fs_write_file', targetPath: '/repo/.env' }).allowed).toBe(true);
+
+    const destructive = reviewAction(policy, { toolId: 'command_run', command: 'rm -rf /' });
+    expect(destructive.allowed).toBe(false);
+    expect(destructive.needsApproval).toBe(false);
+    expect(destructive.reason).toMatch(/blocked even in autonomous mode/);
   });
 
   it('isCriticalPath matches plain basenames and ** globs', () => {

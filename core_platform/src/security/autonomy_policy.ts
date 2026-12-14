@@ -45,7 +45,29 @@ export const DEFAULT_UNSAFE_PATTERNS: RegExp[] = [
   /git\s+push\b[^&|;]*--force/,
 ];
 
-const WRITE_EXEC_TOOLS: ReadonlySet<string> = new Set(['write_file', 'replace_content', 'run_command']);
+/** Tools that write to disk or execute processes — these are gated by the autonomy mode. */
+export const WRITE_EXEC_TOOLS: ReadonlySet<string> = new Set([
+  // filesystem writes
+  'fs_write_file',
+  'fs_delete',
+  'fs_move',
+  'fs_copy',
+  // process execution / code
+  'command_run',
+  'script_run',
+  // engine mutation
+  'engine_set_property',
+  'engine_spawn_scene_object',
+  // remote/system side effects
+  'asset_download_url',
+  'custom_tool_register',
+]);
+
+/** Kept for callers/tests that only have the tool id. Treats known prefixes as writes. */
+export function isWriteOrExecTool(toolId: string): boolean {
+  if (WRITE_EXEC_TOOLS.has(toolId)) return true;
+  return /^(fs_(write|delete|move|copy)|command_|asset_|custom_tool_)/.test(toolId);
+}
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -135,16 +157,23 @@ export function reviewAction(policy: EffectivePolicy, input: ReviewActionInput):
   const unsafeMatch = command !== null ? policy.unsafePatterns.find((pattern) => pattern.test(command)) ?? null : null;
 
   if (policy.mode === 'autonomous' || policy.allowAllWrites) {
+    // Autonomous mode still refuses the destructive patterns: "no prompts" must
+    // not mean "no guardrails" (e.g. `rm -rf`, `curl | sh`, forced pushes).
+    if (unsafeMatch && input.command !== null) {
+      return {
+        allowed: false,
+        needsApproval: false,
+        reason: `destructive command blocked even in autonomous mode: ${unsafeMatch.source}`,
+      };
+    }
     return {
       allowed: true,
       needsApproval: false,
-      reason: unsafeMatch
-        ? `autonomous mode permits action despite unsafe pattern match (${unsafeMatch.source})`
-        : 'autonomous mode permits action',
+      reason: 'autonomous mode permits action',
     };
   }
 
-  if (!WRITE_EXEC_TOOLS.has(input.toolId)) {
+  if (!isWriteOrExecTool(input.toolId)) {
     return { allowed: true, needsApproval: false, reason: `read-only tool '${input.toolId}'` };
   }
 

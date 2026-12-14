@@ -1,5 +1,14 @@
-import type { DbHandle } from './database.js';
+﻿import type { DbHandle } from './database.js';
 
+/**
+ * Portable schema. Two SQLite-isms are deliberately avoided because the alasql
+ * fallback (packaged Electron without FTS5 SQLite) cannot parse them â€” the
+ * whole statement was thrown away, so `recent_files` simply never existed:
+ *  - `REFERENCES â€¦ ON DELETE CASCADE`: alasql's parser rejects `ON DELETE`
+ *    (cascade is applied by `ProjectRepository.deleteProjectRecord` instead).
+ *  - `CHECK (id = 1)` on the preferences singleton row is kept (alasql parses
+ *    it) but callers never rely on it.
+ */
 export function applySchema(db: DbHandle): void {
   db.exec('PRAGMA journal_mode=WAL;');
   db.exec('PRAGMA foreign_keys=ON;');
@@ -18,16 +27,16 @@ export function applySchema(db: DbHandle): void {
       path TEXT NOT NULL UNIQUE,
       template_used TEXT,
       engine_version TEXT NOT NULL,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      last_accessed DATETIME DEFAULT CURRENT_TIMESTAMP,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      last_accessed TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       thumbnail_path TEXT,
       is_favorite INTEGER DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS recent_files (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL,
       file_path TEXT NOT NULL,
-      opened_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      opened_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS templates (
       template_id TEXT PRIMARY KEY,
@@ -36,7 +45,7 @@ export function applySchema(db: DbHandle): void {
       category TEXT,
       local_archive_path TEXT,
       version TEXT,
-      installed_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      installed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
   `);
   const seeded = db.prepare('SELECT id FROM user_preferences WHERE id = 1').get();

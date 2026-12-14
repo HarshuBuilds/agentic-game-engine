@@ -13,6 +13,7 @@ import type { ProjectRepository, ProjectRow, ProjectWithStatus, RecentFileRow } 
 import { TemplateManager, type TemplateMeta } from '../templates/template_manager.js';
 import { revealInExplorer } from '../os/explorer_service.js';
 import { moveToTrash } from '../os/trash_service.js';
+import { isLoopbackOrigin } from '../security/origin_guard.js';
 
 export interface DesktopServerDependencies {
   db: EngineDatabase;
@@ -71,9 +72,20 @@ export class DesktopServer {
     this.listeningPort = deps.port ?? 0;
     this.application = express();
     this.application.use((req: Request, res: Response, next: NextFunction) => {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      // Loopback-only CORS: the API has no authentication, so a wildcard would
+      // let any page in any browser on this machine drive tools/processes/
+      // secrets. Same-origin and Electron IPC requests send no Origin header.
+      const origin = req.headers.origin;
+      if (typeof origin === 'string' && origin.length > 0) {
+        if (!isLoopbackOrigin(origin)) {
+          res.status(403).json({ error: `cross-origin request from '${origin}' is not allowed` });
+          return;
+        }
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      }
       if (req.method === 'OPTIONS') { res.sendStatus(204); return; }
       next();
     });
